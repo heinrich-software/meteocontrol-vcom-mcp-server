@@ -1,0 +1,37 @@
+export interface VcomClientConfig {
+  /** Request timeout in milliseconds (default: 30000) */
+  timeout?: number;
+  /** Maximum number of retry attempts (default: 3) */
+  maxRetries?: number;
+  /** Base delay for exponential backoff in ms (default: 1000) */
+  retryBaseDelay?: number;
+  /** HTTP status codes that should trigger a retry (default: [429, 500, 502, 503, 504]) */
+  retryStatusCodes?: number[];
+  /** Minimum interval between requests in milliseconds (default: 1000) */
+  minInterval?: number;
+  /** MeteoControl VCOM username */
+  username?: string;
+  /** MeteoControl VCOM password */
+  password?: string;
+}
+
+export interface MeasurementResponse {
+  data: Array<{
+    systemKey: string;
+    [key: string]: unknown;
+  }>;
+}
+
+export interface System {
+  key: string;
+  name: string;
+  [key: string]: unknown;
+}
+
+export interface Ticket {
+  id: string;
+  systemKey: string;
+  title: string;
+  status: string;
+  [key: string]: unknown;
+}

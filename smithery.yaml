@@ -1,0 +1,25 @@
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    required: [meteocontrolApiKey, meteocontrolUsername, meteocontrolPassword]
+    properties:
+      meteocontrolApiKey:
+        type: string
+        description: "meteocontrol VCOM API key"
+      meteocontrolUsername:
+        type: string
+        description: "VCOM account username"
+      meteocontrolPassword:
+        type: string
+        description: "VCOM account password"
+  commandFunction: |-
+    (config) => ({
+      command: "npx",
+      args: ["-y", "meteocontrol-vcom-mcp-server"],
+      env: {
+        METEOCONTROL_API_KEY: config.meteocontrolApiKey,
+        METEOCONTROL_USERNAME: config.meteocontrolUsername,
+        METEOCONTROL_PASSWORD: config.meteocontrolPassword
+      }
+    })

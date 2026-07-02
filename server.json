@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+  "name": "io.github.heinrich-software/meteocontrol-vcom-mcp-server",
+  "description": "MCP server for the meteocontrol VCOM Cloud API - solar/PV monitoring data, measurements, forecasts and tickets",
+  "repository": {
+    "url": "https://github.com/heinrich-software/meteocontrol-vcom-mcp-server",
+    "source": "github"
+  },
+  "version": "1.3.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "meteocontrol-vcom-mcp-server",
+      "version": "1.3.0",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        { "name": "METEOCONTROL_API_KEY", "description": "meteocontrol VCOM API key", "isRequired": true, "isSecret": true },
+        { "name": "METEOCONTROL_USERNAME", "description": "VCOM account username", "isRequired": true },
+        { "name": "METEOCONTROL_PASSWORD", "description": "VCOM account password", "isRequired": true, "isSecret": true }
+      ]
+    }
+  ]
+}
