@@ -7,10 +7,12 @@ import {
   dateSchema,
   deviceIdsSchema,
   inverterPrResolutionSchema,
+  pairError,
+  savingsResolutionSchema,
   simulationResolutionSchema,
   systemKeySchema
 } from "../validation";
-import { READ_ONLY_ANNOTATIONS, spanErrorResult } from "./shared";
+import { READ_ONLY_ANNOTATIONS, errorResult, spanErrorResult } from "./shared";
 import type { ServerOptions } from "../server";
 import type { ToolContext } from "./shared";
 
@@ -99,6 +101,116 @@ export function registerAnalyticsTools(
           return jsonResult(data);
         } catch (error) {
           return handleApiError(error, "get_inverter_pr", "get_inverter_pr");
+        }
+      });
+    }
+  );
+
+  server.registerTool(
+    "get_kpi_targets",
+    {
+      title: "Get KPI targets",
+      description:
+        'Get the 12 monthly target values (January to December, in %) for the performance ratio or the availability of a system. Get systemKey from get_systems. Compare the PR targets with get_measurements using source "calculations" (PR, VFG).',
+      inputSchema: {
+        systemKey: systemKeySchema,
+        kind: z.enum(["pr", "availability"]).describe("Which target to read: pr or availability.")
+      },
+      annotations: READ_ONLY_ANNOTATIONS
+    },
+    async ({ systemKey, kind }, extra) => {
+      const configError = ensureCredentials();
+      if (configError) return configError;
+
+      const params = { systemKey, kind };
+      return withAuditLog("get_kpi_targets", params, async () => {
+        try {
+          const data = await client.getKpiTargets(params, { signal: extra.signal });
+          return jsonResult(data);
+        } catch (error) {
+          return handleApiError(error, "get_kpi_targets", "get_kpi_targets");
+        }
+      });
+    }
+  );
+
+  server.registerTool(
+    "get_environmental_savings",
+    {
+      title: "Get environmental savings",
+      description:
+        "Get the CO2 savings (kg) or the tree equivalents of a system per timestamp. Get systemKey from get_systems. Without from and to, one aggregated lifetime value is returned; resolution only works together with from and to.",
+      inputSchema: {
+        systemKey: systemKeySchema,
+        kind: z
+          .enum(["co2", "tree"])
+          .describe("co2 returns kg of CO2, tree returns tree equivalents."),
+        from: dateSchema
+          .optional()
+          .describe("Start date/time in YYYY-MM-DD or ISO 8601 format. Give together with to."),
+        to: dateSchema
+          .optional()
+          .describe("End date/time in YYYY-MM-DD or ISO 8601 format. Give together with from."),
+        resolution: savingsResolutionSchema
+          .optional()
+          .describe("Data resolution, defaults to day. Requires from and to.")
+      },
+      annotations: READ_ONLY_ANNOTATIONS
+    },
+    async ({ systemKey, kind, from, to, resolution }, extra) => {
+      const configError = ensureCredentials();
+      if (configError) return configError;
+      const pairing = pairError(from, to);
+      if (pairing) return errorResult(pairing);
+      if (resolution !== undefined && from === undefined) {
+        return errorResult("resolution requires from and to. Provide both or omit resolution.");
+      }
+      const invalidRange = rangeError("from", "to", from, to);
+      if (invalidRange) return invalidRange;
+
+      const params = { systemKey, kind, from, to, resolution };
+      return withAuditLog("get_environmental_savings", params, async () => {
+        try {
+          const data = await client.getEnvironmentalSavings(params, { signal: extra.signal });
+          return jsonResult(data);
+        } catch (error) {
+          return handleApiError(error, "get_environmental_savings", "get_environmental_savings");
+        }
+      });
+    }
+  );
+
+  server.registerTool(
+    "get_yield_projection",
+    {
+      title: "Get yield projection",
+      description:
+        "Get the projected specific energy yield (kWh/kWp) per month of a system, either the standard forecast or the alternative yield. Get systemKey from get_systems. The resolution is fixed to month by the API.",
+      inputSchema: {
+        systemKey: systemKeySchema,
+        kind: z
+          .enum(["forecast", "alternative"])
+          .describe(
+            "forecast for the standard yield projection, alternative for the alternative one."
+          ),
+        from: dateSchema.describe("Start date/time in YYYY-MM-DD or ISO 8601 format."),
+        to: dateSchema.describe("End date/time in YYYY-MM-DD or ISO 8601 format.")
+      },
+      annotations: READ_ONLY_ANNOTATIONS
+    },
+    async ({ systemKey, kind, from, to }, extra) => {
+      const configError = ensureCredentials();
+      if (configError) return configError;
+      const invalidRange = rangeError("from", "to", from, to);
+      if (invalidRange) return invalidRange;
+
+      const params = { systemKey, kind, from, to };
+      return withAuditLog("get_yield_projection", params, async () => {
+        try {
+          const data = await client.getYieldProjection(params, { signal: extra.signal });
+          return jsonResult(data);
+        } catch (error) {
+          return handleApiError(error, "get_yield_projection", "get_yield_projection");
         }
       });
     }

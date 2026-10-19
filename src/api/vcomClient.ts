@@ -43,6 +43,9 @@ export class VcomClient {
   // Analytics
   public getSimulation;
   public getInverterPr;
+  public getKpiTargets;
+  public getEnvironmentalSavings;
+  public getYieldProjection;
 
   // Tickets & Virtual Meters
   public getTickets;
@@ -85,6 +88,9 @@ export class VcomClient {
     // Analytics
     this.getSimulation = this.analytics.getSimulation.bind(this.analytics);
     this.getInverterPr = this.analytics.getInverterPr.bind(this.analytics);
+    this.getKpiTargets = this.analytics.getKpiTargets.bind(this.analytics);
+    this.getEnvironmentalSavings = this.analytics.getEnvironmentalSavings.bind(this.analytics);
+    this.getYieldProjection = this.analytics.getYieldProjection.bind(this.analytics);
 
     // Tickets & Virtual Meters
     this.getTickets = this.tickets.getTickets.bind(this.tickets);

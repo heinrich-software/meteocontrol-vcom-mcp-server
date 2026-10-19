@@ -644,4 +644,67 @@ describe("AnalyticsClient", () => {
       { signal }
     );
   });
+
+  it.each(["pr", "availability"] as const)(
+    "getKpiTargets(%s) requests the targets with the KPI cache TTL",
+    async (kind) => {
+      const { get, session } = createSession([85, 86]);
+      const { signal } = new AbortController();
+
+      const result = await new AnalyticsClient(session).getKpiTargets(
+        { systemKey: "S 1", kind },
+        { signal }
+      );
+
+      expect(get).toHaveBeenCalledWith(
+        `/systems/S%201/kpi-targets/${kind}`,
+        {},
+        { cacheTtlMs: CACHE_TTL_MS.kpiTargets, signal }
+      );
+      expect(result).toEqual([85, 86]);
+    }
+  );
+
+  it.each(["co2", "tree"] as const)(
+    "getEnvironmentalSavings(%s) passes the optional range and resolution",
+    async (kind) => {
+      const { get, session } = createSession([]);
+
+      await new AnalyticsClient(session).getEnvironmentalSavings({
+        systemKey: "S1",
+        kind,
+        ...range,
+        resolution: "month"
+      });
+
+      expect(get).toHaveBeenCalledWith(
+        `/systems/S1/environmental-savings/${kind}`,
+        { ...range, resolution: "month" },
+        {}
+      );
+    }
+  );
+
+  it("getEnvironmentalSavings omits unset parameters for the lifetime value", async () => {
+    const { get, session } = createSession([]);
+
+    await new AnalyticsClient(session).getEnvironmentalSavings({ systemKey: "S1", kind: "co2" });
+
+    expect(get).toHaveBeenCalledWith("/systems/S1/environmental-savings/co2", {}, {});
+  });
+
+  it.each([
+    ["forecast", "/systems/S1/forecasts/yield/specific-energy"],
+    ["alternative", "/systems/S1/forecasts/alternative-yield/specific-energy"]
+  ] as const)("getYieldProjection(%s) requests %s", async (kind, path) => {
+    const { get, session } = createSession([]);
+    const { signal } = new AbortController();
+
+    await new AnalyticsClient(session).getYieldProjection(
+      { systemKey: "S1", kind, ...range },
+      { signal }
+    );
+
+    expect(get).toHaveBeenCalledWith(path, range, { signal });
+  });
 });
