@@ -75,18 +75,3 @@ First public release.
 ### Fixed
 - **API Error Handling**: Improved sanitization of error messages to prevent data leakage.
 - **Type Safety**: Extracted common types into `src/api/types.ts` and improved Zod validation coverage.
-
-## [1.1.0] - 2025-12-15
-
-### Added
-- Audit logging for all tool calls.
-- Support for Virtual Meters endpoints.
-- Basic retry logic for transient API errors.
-
-## [1.0.0] - 2024-11-20
-
-### Added
-- Initial release of the MeteoControl VCOM MCP Server.
-- Support for core system tools (`get_systems`, `get_technical_data`).
-- Support for measurements tools (`get_measurements`).
-- Support for ticket management (`get_tickets`, `create_ticket`).
