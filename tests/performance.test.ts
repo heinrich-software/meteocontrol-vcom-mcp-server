@@ -26,42 +26,37 @@ describe("Performance Benchmark", () => {
     client = new VcomClient(apiKey, { minInterval: 500 }); // Faster interval for tests
   });
 
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it("should fetch multiple measurements faster than sequential", async () => {
+    jest.useFakeTimers();
     const types = ["type1", "type2", "type3"];
 
-    // Sequential execution would take:
-    // (Wait 0 + Req 100) + (Wait 500 + Req 100) + (Wait 500 + Req 100) = 1300ms
-
-    // Parallel execution with queue:
-    // Call 1: Wait 0, starts at 0, ends at 100.
-    // Call 2: Wait 500, starts at 500, ends at 600.
-    // Call 3: Wait 1000, starts at 1000, ends at 1100.
-    // Total time should be around 1100ms.
-
-    // If it was truly sequential (wait for finish then throttle):
-    // Req 1: 0-100. Finish at 100.
-    // Throttle 500 from 100 -> 600.
-    // Req 2: 600-700. Finish at 700.
-    // Throttle 500 from 700 -> 1200.
-    // Req 3: 1200-1300.
-
-    const start = Date.now();
-    await client.getMeasurements({
-      systemKey: "sys1",
-      startDate: "2023-01-01",
-      endDate: "2023-01-02",
-      measurementType: types
-    });
-    const end = Date.now();
-    const duration = end - start;
-
-    // Total wait time should be (N-1) * minInterval + last request duration
+    // Sequential execution would take 1300ms: 100 + (500 + 100) + (500 + 100).
+    // Parallel execution with the throttle queue starts the requests at
+    // 0, 500 and 1000ms; the last one ends at 1000 + 100 = 1100ms.
     const expectedDuration = (types.length - 1) * 500 + 100;
 
-    expect(duration).toBeGreaterThanOrEqual(expectedDuration);
-    // Wide upper bound: CI runners execute test suites as concurrent worker
-    // processes, and CPU contention delays real setTimeout callbacks.
-    expect(duration).toBeLessThan(expectedDuration + 1500);
+    let resolved = false;
+    const pending = client
+      .getMeasurements({
+        systemKey: "sys1",
+        startDate: "2023-01-01",
+        endDate: "2023-01-02",
+        measurementType: types
+      })
+      .then(() => {
+        resolved = true;
+      });
+
+    await jest.advanceTimersByTimeAsync(expectedDuration - 1);
+    expect(resolved).toBe(false);
+
+    await jest.advanceTimersByTimeAsync(1);
+    await pending;
+    expect(resolved).toBe(true);
     expect(mockClientInstance.get).toHaveBeenCalledTimes(types.length);
   });
 });

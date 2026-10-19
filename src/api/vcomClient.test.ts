@@ -38,17 +38,29 @@ describe("VcomClient", () => {
   });
 
   describe("Throttling", () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
     it("should delay subsequent requests", async () => {
       mockClientInstance.get.mockResolvedValue({ data: {} });
 
-      const start = Date.now();
-      await client.getSystems();
-      await client.getSystems();
-      const end = Date.now();
+      const both = Promise.all([client.getSystems(), client.getSystems()]);
 
-      // Should take at least 1000ms due to throttle
-      expect(end - start).toBeGreaterThanOrEqual(1000);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockClientInstance.get).toHaveBeenCalledTimes(1);
+
+      // Default minInterval is 1000ms
+      await jest.advanceTimersByTimeAsync(999);
+      expect(mockClientInstance.get).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(1);
       expect(mockClientInstance.get).toHaveBeenCalledTimes(2);
+      await both;
     });
   });
 
