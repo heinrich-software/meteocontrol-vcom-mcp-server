@@ -25,11 +25,15 @@ import type { ToolContext } from "./shared";
 const CALCULATION_RESOLUTION_ERROR =
   'Calculations support the resolutions day, month and year. Omit resolution for day, or set source to "basics" for finer resolutions.';
 
-const sourceSchema = z
-  .enum(["basics", "calculations"])
-  .describe(
-    'Data source, defaults to "basics" (measured values). "calculations" returns VCOM-calculated values such as PR (performance ratio, %), VFG (availability) and E_N (normalized production).'
-  );
+const sourceEnum = z.enum(["basics", "calculations"]);
+
+const measurementSourceSchema = sourceEnum.describe(
+  'Data source, defaults to "basics" (measured values). "calculations" returns VCOM-calculated values such as PR (performance ratio, %), VFG (availability) and E_N (normalized production).'
+);
+
+const abbreviationSourceSchema = sourceEnum.describe(
+  'Which IDs to list, defaults to "basics". basics lists measured values; calculations lists VCOM-calculated IDs such as PR, VFG, E_N.'
+);
 
 export function registerMeasurementTools(
   server: McpServer,
@@ -45,7 +49,7 @@ export function registerMeasurementTools(
       title: "List measurement abbreviations",
       description:
         'List the measurement abbreviation IDs available for a system; use them as measurementType in get_measurements. Get systemKey from get_systems. With source "calculations" it lists VCOM-calculated values such as PR (performance ratio), VFG (availability) and E_N (normalized production).',
-      inputSchema: { systemKey: systemKeySchema, source: sourceSchema.optional() },
+      inputSchema: { systemKey: systemKeySchema, source: abbreviationSourceSchema.optional() },
       annotations: READ_ONLY_ANNOTATIONS
     },
     async ({ systemKey, source }, extra) => {
@@ -90,7 +94,7 @@ export function registerMeasurementTools(
           .describe(
             "Data resolution, defaults to interval (day for source calculations, which only supports day, month, year). Max span: 31 days (interval, fifteen-minutes, thirty-minutes, hour), 60 days (day), 1 year (month), unlimited (year)."
           ),
-        source: sourceSchema.optional()
+        source: measurementSourceSchema.optional()
       },
       annotations: READ_ONLY_ANNOTATIONS
     },

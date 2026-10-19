@@ -172,6 +172,17 @@ describe("analytics tools", () => {
       expect(getInverterPr).not.toHaveBeenCalled();
     });
 
+    it("accepts exactly 60 days for day resolution", async () => {
+      const getInverterPr = jest.fn().mockResolvedValue({});
+      const client = await setup({ getInverterPr });
+      const result = await client.callTool({
+        name: "get_inverter_pr",
+        arguments: { ...base, to: "2026-04-02", resolution: "day" }
+      });
+      expect(result.isError).toBeFalsy();
+      expect(getInverterPr).toHaveBeenCalledTimes(1);
+    });
+
     it("accepts the maximum of 10 device ids", async () => {
       const getInverterPr = jest.fn().mockResolvedValue({});
       const client = await setup({ getInverterPr });

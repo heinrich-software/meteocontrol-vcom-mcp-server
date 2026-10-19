@@ -69,7 +69,7 @@ export function registerAnalyticsTools(
     {
       title: "Get inverter performance ratio",
       description:
-        'Get the performance ratio (PR, %) per inverter and timestamp. Get systemKey from get_systems and deviceIds from get_devices with deviceType "inverters". Max 10 inverters; max span 60 days (day) or 1 year (month).',
+        'Get the performance ratio (PR, %) per inverter and timestamp. Get systemKey from get_systems and deviceIds from get_devices with deviceType "inverters". Returns PR values per timestamp and inverter. Max 10 inverters; max span 60 days (day) or 1 year (month).',
       inputSchema: {
         systemKey: systemKeySchema,
         from: dateOnlySchema.describe("Start date in YYYY-MM-DD format (no time)."),

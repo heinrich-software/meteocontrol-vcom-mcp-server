@@ -465,12 +465,19 @@ describe("MCP server", () => {
   });
 
   test("get_abbreviations rejects an unknown source", async () => {
-    const client = await setup({});
+    const getBasicsAbbreviations = jest.fn();
+    const getCalculationAbbreviations = jest.fn();
+    const client = await setup({ getBasicsAbbreviations, getCalculationAbbreviations });
     const result = await client.callTool({
       name: "get_abbreviations",
       arguments: { systemKey: "ABC123", source: "devices" }
     });
     expect(result.isError).toBe(true);
+    const text = JSON.stringify(result.content);
+    expect(text).toContain("basics");
+    expect(text).toContain("calculations");
+    expect(getBasicsAbbreviations).not.toHaveBeenCalled();
+    expect(getCalculationAbbreviations).not.toHaveBeenCalled();
   });
 
   describe("get_measurements with source calculations", () => {
@@ -527,6 +534,17 @@ describe("MCP server", () => {
       });
       expect(tooLong.isError).toBe(true);
       expect(JSON.stringify(tooLong.content)).toContain("is 60 days");
+    });
+
+    test("accepts exactly 60 days for day resolution", async () => {
+      const getMeasurements = jest.fn().mockResolvedValue({ measurements: [] });
+      const client = await setup({ getMeasurements });
+      const result = await client.callTool({
+        name: "get_measurements",
+        arguments: { ...base, endDate: "2026-03-02", resolution: "day" }
+      });
+      expect(result.isError).toBeFalsy();
+      expect(getMeasurements).toHaveBeenCalledTimes(1);
     });
 
     test("rejects a month span above one year", async () => {
