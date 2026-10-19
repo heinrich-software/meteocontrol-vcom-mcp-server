@@ -19,7 +19,7 @@
         { "name": "METEOCONTROL_PASSWORD", "description": "VCOM account password", "isRequired": true, "isSecret": true },
         { "name": "METEOCONTROL_ENABLE_WRITE_TOOLS", "description": "Set to \"true\" to enable create_ticket/update_ticket (default: disabled)", "isRequired": false },
         { "name": "METEOCONTROL_MIN_INTERVAL_MS", "description": "Minimum interval between API requests in ms, 0-60000. Recommended: Basic 2000, Professional 700, Premium 250, API 150 000 plan 200 (default: 2000)", "isRequired": false },
-        { "name": "METEOCONTROL_CACHE", "description": "Set to \"false\" to disable the in-memory system metadata cache (default: enabled)", "isRequired": false }
+        { "name": "METEOCONTROL_CACHE", "description": "Set to \"false\" to disable the in-memory metadata cache (default: enabled)", "isRequired": false }
       ]
     }
   ]

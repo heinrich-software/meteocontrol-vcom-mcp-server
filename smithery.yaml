@@ -24,7 +24,7 @@ startCommand:
         description: "Minimum interval between API requests in ms (default 2000; Basic 2000, Professional 700, Premium 250, API 150 000 plan 200)"
       cache:
         type: boolean
-        description: "Cache system metadata in memory (default true)"
+        description: "Cache metadata in memory (default true)"
   commandFunction: |-
     (config) => ({
       command: "npx",

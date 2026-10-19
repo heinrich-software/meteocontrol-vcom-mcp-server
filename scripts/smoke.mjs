@@ -43,7 +43,7 @@ const transport = new StdioClientTransport({
   args: [serverPath],
   env: { ...process.env }
 });
-const client = new Client({ name: "vcom-smoke", version: "1.0.0" });
+const client = new Client({ name: "vcom-smoke", version: "1.1.0" });
 
 let failed = false;
 try {
@@ -51,27 +51,37 @@ try {
   const { tools } = await client.listTools();
   console.log(`tools: ${tools.length}`);
 
-  const calls = [
-    { name: "get_current_time", arguments: {} },
-    { name: "get_systems", arguments: {} }
-  ];
-  let systemKey;
-  for (const { name, arguments: args } of calls) {
+  // Optional features answer 403 (not in the plan) or 404 (no such data): not a failure.
+  const SKIPPED_MARKERS = ["Access denied", "Resource not found"];
+
+  async function runCall(name, args, { optional = false } = {}) {
     const result = await client.callTool({ name, arguments: args });
-    const status = result.isError ? "error" : "ok";
-    console.log(`${name}: ${status}, items: ${result.isError ? 0 : countItems(result)}`);
-    if (result.isError) failed = true;
-    if (name === "get_systems" && !result.isError) systemKey = firstSystemKey(result);
+    if (!result.isError) {
+      console.log(`${name}: ok, items: ${countItems(result)}`);
+      return result;
+    }
+    const text = result.content?.find((part) => part.type === "text")?.text ?? "";
+    if (optional && SKIPPED_MARKERS.some((marker) => text.includes(marker))) {
+      console.log(`${name}: skipped, feature not available`);
+      return undefined;
+    }
+    console.log(`${name}: error, items: 0`);
+    failed = true;
+    return undefined;
   }
 
+  await runCall("get_current_time", {});
+  const systems = await runCall("get_systems", {});
+  const systemKey = systems ? firstSystemKey(systems) : undefined;
+
   if (systemKey) {
-    const result = await client.callTool({ name: "get_abbreviations", arguments: { systemKey } });
-    const status = result.isError ? "error" : "ok";
-    console.log(`get_abbreviations: ${status}, items: ${result.isError ? 0 : countItems(result)}`);
-    if (result.isError) failed = true;
+    await runCall("get_abbreviations", { systemKey });
+    await runCall("get_devices", { systemKey, deviceType: "inverters" }, { optional: true });
   } else {
     console.log("get_abbreviations: skipped, no system available");
+    console.log("get_devices: skipped, no system available");
   }
+  await runCall("get_ticket_causes", {}, { optional: true });
 } catch (error) {
   console.error(
     `Smoke check failed: ${error instanceof Error ? error.constructor.name : "unknown error"}`

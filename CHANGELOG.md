@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-10-19
+
+### Added
+- Device tools for all 8 device types (`inverters`, `sensors`, `meters`, `statuses`, `stringboxes`, `trackers`, `batteries`, `power-plant-controllers`): `get_devices` (list, or one device with `deviceId`), `get_device_abbreviations`, `get_device_measurements` (up to 10 devices and 5 abbreviations) and `get_device_bulk_measurements` (at most 24 hours). Device tools also accept the `minute` resolution (1 day span, blue'Log XM/XC with firmware 2.0 or higher). Status devices allow 24 hours and no resolution.
+- Analytics tools: `get_simulation` (expected, min and max yield), `get_inverter_pr` (performance ratio per inverter), `get_kpi_targets` (monthly PR or availability targets), `get_environmental_savings` (CO2 or tree equivalents) and `get_yield_projection` (long-term specific energy yield per month).
+- Portfolio tools: `get_portfolio_abbreviations` and `get_portfolio_measurements` (all systems in one call, grouped by `systemKey`).
+- Alarm tools: `get_alarms` (filters for system, status, severity, type, component, ticket and `createdAt`, `lastChangedAt`, `startedAt` ranges; returns at most the 1000 most recently updated alarms) and `get_alarm`.
+- Ticket tools: `get_ticket` (optional `include` of `comments`, `history`, `outage` and `yieldLosses`) and `get_ticket_causes` (valid values for the `cause` field of the write tools).
+- Server instructions: the server sends usage instructions to the client at initialization (where to find IDs, span limits, how to read PR and availability, quota advice).
+- Prompts: `system_health_check`, `monthly_performance_report` and `investigate_ticket` give a model a ready-made list of tool calls.
+- Request cancellation: when the client cancels a request, waits, retries and HTTP requests stop, and the tool returns `Request cancelled in <tool>.`
+
+### Changed
+- `get_abbreviations` and `get_measurements` take a `source` argument: `basics` (default, measured values) or `calculations` (VCOM-calculated values such as `PR`, `VFG` and `E_N`, only in `day`, `month` or `year` resolution).
+- Tool descriptions and error texts guide the model: the first sentence says what the tool returns, the second says where its inputs come from, and span errors name the fix. A span error for bulk and status requests says "Split the range." because a coarser resolution does not lift their limit.
+- The cache stores only the HTTP status and the response data of a call, not the full HTTP response. It now also holds device lists, device abbreviations, calculation and portfolio abbreviations, ticket causes and KPI targets.
+
+### Fixed
+- A later response can no longer shorten a daily quota block that is still running: the block only grows, up to its limit of 24 hours.
+
 ## [1.0.0] - 2026-10-19
 
 Initial public release.
