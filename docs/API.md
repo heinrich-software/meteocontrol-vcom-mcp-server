@@ -302,7 +302,7 @@ VCOM limits requests per minute and per day, depending on the API plan. Every re
 
 The wait before a retry is `1000 ms * 2^(attempt-1)` with plus or minus 25% jitter, at most 30 seconds. After a 429 with rate-limit headers, the retry waits for the minute reset instead. A response over the size limit is never retried.
 
-**Login.** The server logs in with the OAuth client documented by meteocontrol and keeps the access token. It renews the token with the refresh token before it expires (60 seconds margin). If a request gets a 401, the server fetches a new token (with the refresh token if it has one, otherwise with the password) and repeats the request once. If VCOM rejects the password login with HTTP 400 (`invalid_grant`) or 401, the server reports `Invalid MeteoControl username or password.` After this error, the server does not try to log in again for 60 seconds. Login requests are not paced by the queue.
+**Login.** The server logs in with the OAuth client documented by meteocontrol and keeps the access token. It renews the token with the refresh token before it expires (60 seconds margin). If a request gets a 401, the server fetches a new token (with the refresh token if it has one, otherwise with the password) and repeats the request once. If VCOM answers the password grant with HTTP 400 or 401, the server reports `Invalid MeteoControl username or password.` After this error, the server does not try to log in again for 60 seconds. Login requests are not paced by the queue.
 
 ## Cache
 

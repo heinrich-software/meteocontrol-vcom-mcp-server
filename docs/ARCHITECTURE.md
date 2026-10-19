@@ -114,7 +114,7 @@ sequenceDiagram
 - The client ID and secret default to the public values documented by meteocontrol (`vcom-api`). `METEOCONTROL_CLIENT_ID` and `METEOCONTROL_CLIENT_SECRET` can override them. The secret identifies the API client. It is not a user secret.
 - A token is usable until 60 seconds before `expires_in` has passed. Then the session tries the refresh token first. If VCOM rejects it (400 or 401), the session discards it and logs in with the password. This also applies when a request gets a 401 and a refresh token exists: the session refreshes first and uses the password only if the refresh fails.
 - Concurrent callers share one in-flight token request (single-flight), so parallel tool calls cause one login.
-- A 401, or a 400 (OAuth `invalid_grant`), on the password login throws `Invalid MeteoControl username or password.` and starts a 60-second cooldown. During the cooldown the same error is thrown without a request, so repeated tool calls with wrong credentials do not send repeated login requests.
+- An HTTP 400 or 401 on the password grant throws `Invalid MeteoControl username or password.` and starts a 60-second cooldown. During the cooldown the same error is thrown without a request, so repeated tool calls with wrong credentials do not send repeated login requests.
 - On a 401 for any other request, the session clears the token (only if it is the token that request used), fetches a new one and repeats the request once.
 - Login requests are sent directly, not through the throttle.
 

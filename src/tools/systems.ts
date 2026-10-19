@@ -22,13 +22,13 @@ export function registerSystemTools(
       inputSchema: {},
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async () => {
+    async (_args, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
       return withAuditLog("get_systems", {}, async () => {
         try {
-          const systems = await client.getSystems();
+          const systems = await client.getSystems({ signal: extra.signal });
           return jsonResult(systems);
         } catch (error) {
           return handleApiError(error, "get_systems", "get_systems");
@@ -48,13 +48,13 @@ export function registerSystemTools(
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey }) => {
+    async ({ systemKey }, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
       return withAuditLog("get_system_details", { systemKey }, async () => {
         try {
-          const details = await client.getSystemDetails({ systemKey });
+          const details = await client.getSystemDetails({ systemKey }, { signal: extra.signal });
           return jsonResult(details);
         } catch (error) {
           return handleApiError(error, "get_system_details", "get_system_details");
@@ -75,13 +75,13 @@ export function registerSystemTools(
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey }) => {
+    async ({ systemKey }, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
       return withAuditLog("get_technical_data", { systemKey }, async () => {
         try {
-          const data = await client.getTechnicalData(systemKey);
+          const data = await client.getTechnicalData(systemKey, { signal: extra.signal });
           return jsonResult(data);
         } catch (error) {
           return handleApiError(error, "get_technical_data", "get_technical_data");
@@ -101,13 +101,13 @@ export function registerSystemTools(
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey }) => {
+    async ({ systemKey }, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
       return withAuditLog("get_last_data_input", { systemKey }, async () => {
         try {
-          const data = await client.getLastDataInput(systemKey);
+          const data = await client.getLastDataInput(systemKey, { signal: extra.signal });
           return jsonResult(data);
         } catch (error) {
           return handleApiError(error, "get_last_data_input", "get_last_data_input");
@@ -127,13 +127,13 @@ export function registerSystemTools(
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey }) => {
+    async ({ systemKey }, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
       return withAuditLog("get_virtual_meters", { systemKey }, async () => {
         try {
-          const meters = await client.getVirtualMeters(systemKey);
+          const meters = await client.getVirtualMeters(systemKey, { signal: extra.signal });
           return jsonResult(meters);
         } catch (error) {
           return handleApiError(error, "get_virtual_meters", "get_virtual_meters");
@@ -159,7 +159,7 @@ export function registerSystemTools(
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, deviceId, from, to, type }) => {
+    async ({ systemKey, deviceId, from, to, type }, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
       const invalidRange = rangeError("from", "to", from, to);
@@ -170,13 +170,10 @@ export function registerSystemTools(
         { systemKey, deviceId, from, to, type },
         async () => {
           try {
-            const data = await client.getVirtualMeterReadings({
-              systemKey,
-              deviceId,
-              from,
-              to,
-              type
-            });
+            const data = await client.getVirtualMeterReadings(
+              { systemKey, deviceId, from, to, type },
+              { signal: extra.signal }
+            );
             return jsonResult(data);
           } catch (error) {
             return handleApiError(

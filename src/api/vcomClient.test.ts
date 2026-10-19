@@ -320,13 +320,21 @@ describe("VcomClient", () => {
         designation: "Test",
         createdAt: "2026-01-01T00:00:00.000Z"
       });
-      expect(mockClientInstance.post).toHaveBeenCalledWith("/tickets", expect.any(Object));
+      expect(mockClientInstance.post).toHaveBeenCalledWith(
+        "/tickets",
+        expect.any(Object),
+        expect.any(Object)
+      );
     });
 
     it("updateTicket should patch data", async () => {
       mockClientInstance.patch.mockResolvedValue({ data: { id: "tk1", status: "closed" } });
       await client.updateTicket({ ticketId: "tk1", status: "closed" });
-      expect(mockClientInstance.patch).toHaveBeenCalledWith("/tickets/tk1", { status: "closed" });
+      expect(mockClientInstance.patch).toHaveBeenCalledWith(
+        "/tickets/tk1",
+        { status: "closed" },
+        expect.any(Object)
+      );
     });
   });
 

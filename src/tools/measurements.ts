@@ -52,13 +52,15 @@ export function registerMeasurementTools(
       inputSchema: { systemKey: systemKeySchema },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey }) => {
+    async ({ systemKey }, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
       return withAuditLog("get_abbreviations", { systemKey }, async () => {
         try {
-          const abbreviations = await client.getBasicsAbbreviations(systemKey);
+          const abbreviations = await client.getBasicsAbbreviations(systemKey, {
+            signal: extra.signal
+          });
           return jsonResult(abbreviations);
         } catch (error) {
           return handleApiError(error, "get_abbreviations", "get_abbreviations");
@@ -93,7 +95,7 @@ export function registerMeasurementTools(
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, startDate, endDate, measurementType, resolution }) => {
+    async ({ systemKey, startDate, endDate, measurementType, resolution }, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
       const invalidRange = rangeError("startDate", "endDate", startDate, endDate);
@@ -112,13 +114,10 @@ export function registerMeasurementTools(
         { systemKey, startDate, endDate, measurementType, resolution },
         async () => {
           try {
-            const measurements = await client.getMeasurements({
-              systemKey,
-              startDate,
-              endDate,
-              measurementType,
-              resolution
-            });
+            const measurements = await client.getMeasurements(
+              { systemKey, startDate, endDate, measurementType, resolution },
+              { signal: extra.signal }
+            );
             return jsonResult(measurements);
           } catch (error) {
             return handleApiError(error, "get_measurements", "get_measurements");
@@ -159,7 +158,7 @@ export function registerMeasurementTools(
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, from, to, resolution, abbreviations, deviceIds }) => {
+    async ({ systemKey, from, to, resolution, abbreviations, deviceIds }, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
       const invalidRange = rangeError("from", "to", from, to);
@@ -170,7 +169,7 @@ export function registerMeasurementTools(
       const params = { systemKey, from, to, resolution, abbreviations, deviceIds };
       return withAuditLog("get_bulk_measurements", params, async () => {
         try {
-          const data = await client.getBulkMeasurements(params);
+          const data = await client.getBulkMeasurements(params, { signal: extra.signal });
           return jsonResult(data);
         } catch (error) {
           return handleApiError(error, "get_bulk_measurements", "get_bulk_measurements");
@@ -198,7 +197,7 @@ export function registerMeasurementTools(
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, from, to, resolution }) => {
+    async ({ systemKey, from, to, resolution }, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
       const invalidRange = rangeError("from", "to", from, to);
@@ -212,7 +211,10 @@ export function registerMeasurementTools(
         { systemKey, from, to, resolution },
         async () => {
           try {
-            const data = await client.getSatelliteIrradiance({ systemKey, from, to, resolution });
+            const data = await client.getSatelliteIrradiance(
+              { systemKey, from, to, resolution },
+              { signal: extra.signal }
+            );
             return jsonResult(data);
           } catch (error) {
             return handleApiError(error, "get_satellite_irradiance", "get_satellite_irradiance");
@@ -248,7 +250,7 @@ export function registerMeasurementTools(
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, from, to, resolution, category }) => {
+    async ({ systemKey, from, to, resolution, category }, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
       const pairing = pairError(from, to);
@@ -261,7 +263,7 @@ export function registerMeasurementTools(
       const params = { systemKey, from, to, resolution, category };
       return withAuditLog("get_forecast", params, async () => {
         try {
-          const data = await client.getForecast(params);
+          const data = await client.getForecast(params, { signal: extra.signal });
           return jsonResult(data);
         } catch (error) {
           return handleApiError(error, "get_forecast", "get_forecast");

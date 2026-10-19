@@ -89,11 +89,11 @@ describe("TicketsClient tickets", () => {
       description: undefined
     });
 
-    expect(post).toHaveBeenCalledWith("/tickets", {
-      systemKey: "ABC12",
-      designation: "D",
-      createdAt: "2026-01-01T00:00:00.000Z"
-    });
+    expect(post).toHaveBeenCalledWith(
+      "/tickets",
+      { systemKey: "ABC12", designation: "D", createdAt: "2026-01-01T00:00:00.000Z" },
+      { signal: undefined }
+    );
     expect(Object.keys(post.mock.calls[0][1])).not.toContain("description");
     expect(result).toEqual({ ticketId: "9" });
   });
@@ -108,7 +108,11 @@ describe("TicketsClient tickets", () => {
       summary: undefined
     });
 
-    expect(patch).toHaveBeenCalledWith("/tickets/a%2F1", { designation: "New" });
+    expect(patch).toHaveBeenCalledWith(
+      "/tickets/a%2F1",
+      { designation: "New" },
+      { signal: undefined }
+    );
     expect(Object.keys(patch.mock.calls[0][1])).toEqual(["designation"]);
   });
 });

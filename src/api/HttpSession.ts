@@ -1,4 +1,5 @@
 import axios, { AxiosError, AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from "axios";
+import { abortableSleep, createAbortError, isAbortError, raceAbort, throwIfAborted } from "./abort";
 import {
   MAX_RATE_LIMIT_WAIT_MS,
   QuotaExhaustedError,
@@ -7,7 +8,7 @@ import {
   parseRateLimit
 } from "./rateLimit";
 import { TtlCache } from "./TtlCache";
-import { VcomClientConfig } from "./types";
+import { ApiResponse, RequestOptions, VcomClientConfig } from "./types";
 
 export { QuotaExhaustedError };
 
@@ -37,11 +38,6 @@ export const DEFAULT_CONFIG: Required<VcomClientConfig> = {
 
 type RetryableRequestConfig = InternalAxiosRequestConfig & { _retry?: boolean };
 type HttpMethod = "GET" | "POST" | "PATCH";
-
-export interface GetOptions {
-  /** Cache the response in memory for this many milliseconds. */
-  cacheTtlMs?: number;
-}
 
 const MAX_BACKOFF_MS = 30000;
 const BEARER_PREFIX = "Bearer ";
@@ -77,7 +73,7 @@ function isPositiveNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
-/** True if the OAuth endpoint rejected the grant itself (400 `invalid_grant` or 401). */
+/** True if the OAuth endpoint rejected the grant itself (HTTP 400 or 401 on the password grant). */
 function isAuthRejection(error: unknown): boolean {
   if (!axios.isAxiosError(error)) return false;
   const status = error.response?.status;
@@ -137,26 +133,43 @@ export class HttpSession {
   async get<T = unknown>(
     path: string,
     params: Record<string, unknown> = {},
-    options: GetOptions = {}
-  ): Promise<AxiosResponse<T>> {
-    const load = () => this.executeWithRetry("GET", () => this.client.get<T>(path, { params }));
-    const { cacheTtlMs } = options;
-    if (!this.cache || cacheTtlMs === undefined) return load();
-    return this.cache.getOrLoad(cacheKey(path, params), cacheTtlMs, load);
+    options: RequestOptions = {}
+  ): Promise<ApiResponse<T>> {
+    const { cacheTtlMs, signal } = options;
+    const load = (loadSignal?: AbortSignal) =>
+      this.executeWithRetry(
+        "GET",
+        () => this.client.get<T>(path, { params, signal: loadSignal }),
+        loadSignal
+      );
+    if (!this.cache || cacheTtlMs === undefined) return load(signal);
+    // The shared load must outlive a single caller, so it gets no signal; the caller only stops waiting.
+    return raceAbort(
+      this.cache.getOrLoad(cacheKey(path, params), cacheTtlMs, () => load()),
+      signal
+    );
   }
 
   async post<T = unknown>(
     path: string,
-    data: Record<string, unknown> = {}
-  ): Promise<AxiosResponse<T>> {
-    return this.executeWithRetry("POST", () => this.client.post<T>(path, data));
+    data: Record<string, unknown> = {},
+    options: RequestOptions = {}
+  ): Promise<ApiResponse<T>> {
+    const { signal } = options;
+    return this.executeWithRetry("POST", () => this.client.post<T>(path, data, { signal }), signal);
   }
 
   async patch<T = unknown>(
     path: string,
-    data: Record<string, unknown> = {}
-  ): Promise<AxiosResponse<T>> {
-    return this.executeWithRetry("PATCH", () => this.client.patch<T>(path, data));
+    data: Record<string, unknown> = {},
+    options: RequestOptions = {}
+  ): Promise<ApiResponse<T>> {
+    const { signal } = options;
+    return this.executeWithRetry(
+      "PATCH",
+      () => this.client.patch<T>(path, data, { signal }),
+      signal
+    );
   }
 
   private async handleResponseError(error: AxiosError): Promise<unknown> {
@@ -278,10 +291,10 @@ export class HttpSession {
    * Allows parallel calls to be queued accurately and holds every caller
    * back while the server reports an exhausted minute window.
    */
-  private async throttle(): Promise<void> {
+  private async throttle(signal?: AbortSignal): Promise<void> {
     let target = this.reserveSlot();
     for (;;) {
-      await this.sleep(target - Date.now());
+      await abortableSleep(target - Date.now(), signal);
       if (this.rateLimitedUntil <= Date.now()) return;
       // A response received while waiting closed the window: queue again behind the reset.
       target = this.reserveSlot();
@@ -296,10 +309,6 @@ export class HttpSession {
     );
     this.lastRequestTime = target;
     return target;
-  }
-
-  private sleep(ms: number): Promise<void> {
-    return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
   }
 
   /** Records the rate limit state of a response. Returns true if it delays the next request. */
@@ -337,8 +346,10 @@ export class HttpSession {
     if (!response) return false;
     const info = parseRateLimit(response.headers);
     if (info.remainingDay !== 0) return false;
-    this.quotaExhaustedUntil = dailyQuotaBlockedUntil(info, Date.now());
-    this.quotaResetRaw = info.resetDayRaw;
+    const until = dailyQuotaBlockedUntil(info, Date.now());
+    // A later response must never shorten a block that is still running.
+    if (until >= this.quotaExhaustedUntil) this.quotaResetRaw = info.resetDayRaw;
+    this.quotaExhaustedUntil = Math.max(this.quotaExhaustedUntil, until);
     return true;
   }
 
@@ -348,21 +359,26 @@ export class HttpSession {
 
   private async executeWithRetry<T>(
     method: HttpMethod,
-    operation: () => Promise<AxiosResponse<T>>
-  ): Promise<AxiosResponse<T>> {
+    operation: () => Promise<AxiosResponse<T>>,
+    signal?: AbortSignal
+  ): Promise<ApiResponse<T>> {
     let lastError: AxiosError | undefined;
 
     for (let attempt = 1; attempt <= this.config.maxRetries; attempt++) {
       try {
+        throwIfAborted(signal);
         this.throwIfQuotaBlocked();
-        await this.throttle();
+        await this.throttle(signal);
         // A request queued behind the throttle must not go out once the quota is used up.
         this.throwIfQuotaBlocked();
         const response = await operation();
         this.trackDailyQuota(response);
         this.trackRateLimit(response, false);
-        return response;
+        return { status: response.status, data: response.data };
       } catch (error) {
+        // A cancelled request is final: never retry it.
+        if (signal?.aborted) throw createAbortError();
+        if (isAbortError(error)) throw error;
         if (axios.isAxiosError(error)) {
           lastError = error;
           const exceeded = error.response?.status === 429;
@@ -372,7 +388,7 @@ export class HttpSession {
           const waitsForReset = this.trackRateLimit(error.response, exceeded);
           if (this.shouldRetry(method, error, attempt)) {
             // The throttle already holds the retry back until the minute window resets.
-            if (!waitsForReset) await this.sleep(this.calculateBackoffDelay(attempt));
+            if (!waitsForReset) await abortableSleep(this.calculateBackoffDelay(attempt), signal);
             continue;
           }
         }

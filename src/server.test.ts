@@ -23,6 +23,8 @@ const EXPECTED_TOOLS = [
   "get_current_time"
 ].sort();
 
+const CALL_OPTIONS = { signal: expect.any(AbortSignal) };
+
 const WRITE_TOOLS = ["create_ticket", "update_ticket"];
 const READ_ONLY_TOOLS = EXPECTED_TOOLS.filter((name) => !WRITE_TOOLS.includes(name));
 
@@ -134,7 +136,10 @@ describe("MCP server", () => {
         measurementType: ["1_1_1"]
       }
     });
-    expect(getMeasurements).toHaveBeenCalledWith(expect.objectContaining({ systemKey: "ABC123" }));
+    expect(getMeasurements).toHaveBeenCalledWith(
+      expect.objectContaining({ systemKey: "ABC123" }),
+      CALL_OPTIONS
+    );
   });
 
   describe("ticket tools", () => {
@@ -154,12 +159,15 @@ describe("MCP server", () => {
         arguments: { systemKey: "ABC123", designation: "Inverter down", priority: "urgent" }
       });
       expect(result.isError).toBeFalsy();
-      expect(createTicket).toHaveBeenCalledWith({
-        systemKey: "ABC123",
-        designation: "Inverter down",
-        priority: "urgent",
-        createdAt: "2026-03-04T05:06:07.000Z"
-      });
+      expect(createTicket).toHaveBeenCalledWith(
+        {
+          systemKey: "ABC123",
+          designation: "Inverter down",
+          priority: "urgent",
+          createdAt: "2026-03-04T05:06:07.000Z"
+        },
+        CALL_OPTIONS
+      );
       const body = createTicket.mock.calls[0][0] as Record<string, unknown>;
       expect(Object.keys(body).sort()).toEqual([
         "createdAt",
@@ -188,7 +196,7 @@ describe("MCP server", () => {
         fieldService: false
       };
       await client.callTool({ name: "create_ticket", arguments: args });
-      expect(createTicket).toHaveBeenCalledWith(args);
+      expect(createTicket).toHaveBeenCalledWith(args, CALL_OPTIONS);
     });
 
     test.each([
@@ -229,12 +237,15 @@ describe("MCP server", () => {
         }
       });
       expect(result.isError).toBeFalsy();
-      expect(updateTicket).toHaveBeenCalledWith({
-        ticketId: "7",
-        designation: "New",
-        rectifiedAt: "2026-02-01T00:00:00Z",
-        fieldService: true
-      });
+      expect(updateTicket).toHaveBeenCalledWith(
+        {
+          ticketId: "7",
+          designation: "New",
+          rectifiedAt: "2026-02-01T00:00:00Z",
+          fieldService: true
+        },
+        CALL_OPTIONS
+      );
       expect(JSON.parse((result.content as { text: string }[])[0].text)).toEqual({
         ticketId: "7",
         updated: true
@@ -268,7 +279,7 @@ describe("MCP server", () => {
       };
       const result = await client.callTool({ name: "get_tickets", arguments: args });
       expect(result.isError).toBeFalsy();
-      expect(getTickets).toHaveBeenCalledWith(args);
+      expect(getTickets).toHaveBeenCalledWith(args, CALL_OPTIONS);
     });
 
     test.each([
@@ -347,6 +358,29 @@ describe("MCP server", () => {
     expect(text).toContain("Authentication failed");
   });
 
+  test("cancelled tool call returns Request cancelled", async () => {
+    const abortError = Object.assign(new Error("Request cancelled."), { name: "AbortError" });
+    const client = await setup({ getSystems: jest.fn().mockRejectedValue(abortError) });
+    const result = await client.callTool({ name: "get_systems", arguments: {} });
+    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([
+      { type: "text", text: "Error in get_systems: Request cancelled in get_systems." }
+    ]);
+  });
+
+  test("tool handlers pass the request signal to the client", async () => {
+    const getSystems = jest.fn().mockResolvedValue([]);
+    const getSystemDetails = jest.fn().mockResolvedValue({});
+    const client = await setup({ getSystems, getSystemDetails });
+    await client.callTool({ name: "get_systems", arguments: {} });
+    await client.callTool({ name: "get_system_details", arguments: { systemKey: "ABC12" } });
+    expect(getSystems).toHaveBeenCalledWith({ signal: expect.any(AbortSignal) });
+    expect(getSystemDetails).toHaveBeenCalledWith(
+      { systemKey: "ABC12" },
+      { signal: expect.any(AbortSignal) }
+    );
+  });
+
   test("quota exhausted error names the reset time", async () => {
     const resetAt = "Fri, 26 Feb 2016 10:31:31 GMT";
     const getSystems = jest.fn().mockRejectedValue(new QuotaExhaustedError(resetAt));
@@ -404,7 +438,7 @@ describe("MCP server", () => {
       arguments: { systemKey: "ABC123" }
     });
     expect(result.isError).toBeFalsy();
-    expect(getBasicsAbbreviations).toHaveBeenCalledWith("ABC123");
+    expect(getBasicsAbbreviations).toHaveBeenCalledWith("ABC123", CALL_OPTIONS);
     expect(JSON.stringify(result.content)).toContain("G_M0");
   });
 
@@ -423,7 +457,8 @@ describe("MCP server", () => {
       arguments: { ...base, resolution: "fifteen-minutes" }
     });
     expect(getMeasurements).toHaveBeenCalledWith(
-      expect.objectContaining({ resolution: "fifteen-minutes" })
+      expect.objectContaining({ resolution: "fifteen-minutes" }),
+      CALL_OPTIONS
     );
 
     getMeasurements.mockClear();
@@ -482,14 +517,17 @@ describe("MCP server", () => {
         deviceIds: ["D1"]
       }
     });
-    expect(getBulkMeasurements).toHaveBeenCalledWith({
-      systemKey: "ABC123",
-      from: "2026-02-01T00:00:00Z",
-      to: "2026-02-02T00:00:00Z",
-      resolution: "hour",
-      abbreviations: ["G_M0"],
-      deviceIds: ["D1"]
-    });
+    expect(getBulkMeasurements).toHaveBeenCalledWith(
+      {
+        systemKey: "ABC123",
+        from: "2026-02-01T00:00:00Z",
+        to: "2026-02-02T00:00:00Z",
+        resolution: "hour",
+        abbreviations: ["G_M0"],
+        deviceIds: ["D1"]
+      },
+      CALL_OPTIONS
+    );
   });
 
   test("get_bulk_measurements rejects minute resolution and bad device ids", async () => {
@@ -607,13 +645,16 @@ describe("MCP server", () => {
         }
       });
       expect(result.isError).toBeFalsy();
-      expect(getForecast).toHaveBeenCalledWith({
-        systemKey: "ABC123",
-        from: "2026-01-10T00:00:00Z",
-        to: "2026-01-14T00:00:00Z",
-        resolution: "hour",
-        category: "intraday"
-      });
+      expect(getForecast).toHaveBeenCalledWith(
+        {
+          systemKey: "ABC123",
+          from: "2026-01-10T00:00:00Z",
+          to: "2026-01-14T00:00:00Z",
+          resolution: "hour",
+          category: "intraday"
+        },
+        CALL_OPTIONS
+      );
     });
 
     test("works without from/to and rejects an invalid resolution and category", async () => {
@@ -661,7 +702,10 @@ describe("MCP server", () => {
       arguments: { ...base, resolution: "day" }
     });
     expect(ok.isError).toBeFalsy();
-    expect(getSatelliteIrradiance).toHaveBeenCalledWith({ ...base, resolution: "day" });
+    expect(getSatelliteIrradiance).toHaveBeenCalledWith(
+      { ...base, resolution: "day" },
+      CALL_OPTIONS
+    );
   });
 
   describe("datetime-only parameters", () => {

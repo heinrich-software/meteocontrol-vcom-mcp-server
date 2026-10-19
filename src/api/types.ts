@@ -33,3 +33,19 @@ export interface MeasurementPoint {
   value: number | null;
   systemKey: string;
 }
+
+export interface RequestOptions {
+  /** Aborts waiting and the HTTP request when the caller cancels. */
+  signal?: AbortSignal;
+  /** Cache the response in memory for this many milliseconds (GET only). */
+  cacheTtlMs?: number;
+}
+
+/** Options every client method accepts. */
+export type CallOptions = Pick<RequestOptions, "signal">;
+
+/** The part of an HTTP response the clients use. Nothing else is kept, so nothing else is cached. */
+export interface ApiResponse<T> {
+  status: number;
+  data: T;
+}

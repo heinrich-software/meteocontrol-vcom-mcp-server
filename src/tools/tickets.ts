@@ -84,7 +84,7 @@ export function registerTicketTools(
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async (filters) => {
+    async (filters, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
@@ -100,7 +100,7 @@ export function registerTicketTools(
 
       return withAuditLog("get_tickets", { ...filters }, async () => {
         try {
-          const tickets = await client.getTickets(filters);
+          const tickets = await client.getTickets(filters, { signal: extra.signal });
           return jsonResult(tickets);
         } catch (error) {
           return handleApiError(error, "get_tickets", "get_tickets");
@@ -129,7 +129,7 @@ export function registerTicketTools(
         },
         annotations: WRITE_CREATE_ANNOTATIONS
       },
-      async ({ createdAt, ...fields }) => {
+      async ({ createdAt, ...fields }, extra) => {
         const configError = ensureCredentials();
         if (configError) return configError;
 
@@ -142,7 +142,7 @@ export function registerTicketTools(
           { systemKey: body.systemKey, designation: body.designation.substring(0, 50) },
           async () => {
             try {
-              const result = await client.createTicket(body);
+              const result = await client.createTicket(body, { signal: extra.signal });
               return jsonResult(result);
             } catch (error) {
               return handleApiError(error, "create_ticket", "create_ticket");
@@ -173,7 +173,7 @@ export function registerTicketTools(
         },
         annotations: WRITE_UPDATE_ANNOTATIONS
       },
-      async ({ ticketId, ...rawFields }) => {
+      async ({ ticketId, ...rawFields }, extra) => {
         const configError = ensureCredentials();
         if (configError) return configError;
 
@@ -188,7 +188,7 @@ export function registerTicketTools(
 
         return withAuditLog("update_ticket", { ticketId, fields: fieldNames }, async () => {
           try {
-            await client.updateTicket({ ticketId, ...fields });
+            await client.updateTicket({ ticketId, ...fields }, { signal: extra.signal });
             return jsonResult({ ticketId, updated: true });
           } catch (error) {
             return handleApiError(error, "update_ticket", "update_ticket");

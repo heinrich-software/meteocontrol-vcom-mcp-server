@@ -29,7 +29,7 @@ Initial public release.
 
 ### Reliability
 - One shared HTTP session: one login, one request throttle and one retry policy for all API calls.
-- OAuth token refresh with the refresh token, an expiry margin of 60 seconds, a single login for concurrent requests, and a 60-second cooldown after invalid credentials (HTTP 401 or 400 `invalid_grant` on the password login).
+- OAuth token refresh with the refresh token, an expiry margin of 60 seconds, a single login for concurrent requests, and a 60-second cooldown after invalid credentials (HTTP 400 or 401 on the password grant).
 - Rate-limit handling from the `X-RateLimit-*` headers. A used-up minute window holds back all queued requests until the reset. A 429 waits for the minute reset only when `X-RateLimit-Reset-Minute` is present and in the future, otherwise the backoff applies. Resets are measured against the `Date` header of the response. An exhausted daily quota (a 429, or any response with `X-RateLimit-Remaining-Day: 0`) fails fast with the reset time, and further requests are blocked without a request until the reset (60 seconds if the header is missing, at most 24 hours).
 - Default request interval of 2000 ms, configurable from 0 to 60000 ms.
 - In-memory cache for system metadata: systems and system details for 10 minutes, technical data for 1 hour, abbreviations for 24 hours. Disable it with `METEOCONTROL_CACHE=false`.
