@@ -79,4 +79,78 @@ describe("loadConfig", () => {
     }
     expect(loadConfig({ METEOCONTROL_ENABLE_WRITE_TOOLS: "false" }).warnings).toEqual([]);
   });
+
+  it("defaults request interval, cache and OAuth client", () => {
+    const config = loadConfig({});
+    expect(config.minIntervalMs).toBe(2000);
+    expect(config.cacheEnabled).toBe(true);
+    expect(config.clientId).toBeUndefined();
+    expect(config.clientSecret).toBeUndefined();
+    expect(config.warnings).toEqual([]);
+  });
+
+  it("accepts integer METEOCONTROL_MIN_INTERVAL_MS from 0 to 60000", () => {
+    for (const [value, expected] of [
+      ["0", 0],
+      ["250", 250],
+      ["700", 700],
+      ["60000", 60000]
+    ] as const) {
+      const config = loadConfig({ METEOCONTROL_MIN_INTERVAL_MS: value });
+      expect(config.minIntervalMs).toBe(expected);
+      expect(config.warnings).toEqual([]);
+    }
+  });
+
+  it("falls back to 2000 and warns for an invalid METEOCONTROL_MIN_INTERVAL_MS", () => {
+    for (const value of ["-1", "60001", "1.5", "abc", "1e3", " 500", "0x10"]) {
+      const { minIntervalMs, warnings } = loadConfig({ METEOCONTROL_MIN_INTERVAL_MS: value });
+      expect(minIntervalMs).toBe(2000);
+      expect(warnings).toEqual([
+        "METEOCONTROL_MIN_INTERVAL_MS must be an integer between 0 and 60000. Using 2000."
+      ]);
+    }
+  });
+
+  it("treats an empty METEOCONTROL_MIN_INTERVAL_MS as unset", () => {
+    const config = loadConfig({ METEOCONTROL_MIN_INTERVAL_MS: "" });
+    expect(config.minIntervalMs).toBe(2000);
+    expect(config.warnings).toEqual([]);
+  });
+
+  it("disables the cache only for the literal string false", () => {
+    const off = loadConfig({ METEOCONTROL_CACHE: "false" });
+    expect(off.cacheEnabled).toBe(false);
+    expect(off.warnings).toEqual([]);
+    const on = loadConfig({ METEOCONTROL_CACHE: "true" });
+    expect(on.cacheEnabled).toBe(true);
+    expect(on.warnings).toEqual([]);
+  });
+
+  it("keeps the cache enabled and warns for a malformed METEOCONTROL_CACHE", () => {
+    for (const value of ["0", "FALSE", "no"]) {
+      const { cacheEnabled, warnings } = loadConfig({ METEOCONTROL_CACHE: value });
+      expect(cacheEnabled).toBe(true);
+      expect(warnings).toEqual([
+        'METEOCONTROL_CACHE must be exactly "true" or "false". Cache stays enabled.'
+      ]);
+    }
+  });
+
+  it("reads optional OAuth client overrides without echoing them in warnings", () => {
+    const config = loadConfig({
+      METEOCONTROL_CLIENT_ID: "my-client",
+      METEOCONTROL_CLIENT_SECRET: "my-client-secret",
+      METEOCONTROL_CACHE: "maybe"
+    });
+    expect(config.clientId).toBe("my-client");
+    expect(config.clientSecret).toBe("my-client-secret");
+    expect(config.warnings.join()).not.toContain("my-client");
+  });
+
+  it("treats empty OAuth client overrides as unset", () => {
+    const config = loadConfig({ METEOCONTROL_CLIENT_ID: "", METEOCONTROL_CLIENT_SECRET: "" });
+    expect(config.clientId).toBeUndefined();
+    expect(config.clientSecret).toBeUndefined();
+  });
 });

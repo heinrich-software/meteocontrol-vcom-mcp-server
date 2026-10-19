@@ -35,7 +35,11 @@ if (config.missing.length > 0) {
 
 const vcomClient = new VcomClient(config.apiKey ?? "", {
   username: config.username ?? "",
-  password: config.password ?? ""
+  password: config.password ?? "",
+  minInterval: config.minIntervalMs,
+  cache: config.cacheEnabled,
+  ...(config.clientId !== undefined && { clientId: config.clientId }),
+  ...(config.clientSecret !== undefined && { clientSecret: config.clientSecret })
 });
 
 const server = createServer(vcomClient, logger, {

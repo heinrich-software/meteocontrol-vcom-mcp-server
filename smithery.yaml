@@ -17,6 +17,14 @@ startCommand:
         type: boolean
         default: false
         description: "Enable ticket write tools (create_ticket, update_ticket)"
+      minIntervalMs:
+        type: integer
+        minimum: 0
+        maximum: 60000
+        description: "Minimum interval between API requests in ms (default 2000; Basic 2000, Professional 700, Premium 250, API 150 000 200)"
+      cache:
+        type: boolean
+        description: "Cache system metadata in memory (default true)"
   commandFunction: |-
     (config) => ({
       command: "npx",
@@ -25,6 +33,10 @@ startCommand:
         METEOCONTROL_API_KEY: config.meteocontrolApiKey,
         METEOCONTROL_USERNAME: config.meteocontrolUsername,
         METEOCONTROL_PASSWORD: config.meteocontrolPassword,
-        METEOCONTROL_ENABLE_WRITE_TOOLS: String(config.enableWriteTools ?? false)
+        METEOCONTROL_ENABLE_WRITE_TOOLS: String(config.enableWriteTools ?? false),
+        ...(config.minIntervalMs !== undefined && {
+          METEOCONTROL_MIN_INTERVAL_MS: String(config.minIntervalMs)
+        }),
+        ...(config.cache !== undefined && { METEOCONTROL_CACHE: String(config.cache) })
       }
     })
