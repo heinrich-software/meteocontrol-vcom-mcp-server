@@ -133,4 +133,53 @@ describe("MCP server", () => {
     const result = await client.callTool({ name: "get_current_time", arguments: {} });
     expect(JSON.stringify(result.content)).toMatch(/\d{4}-\d{2}-\d{2}T/);
   });
+
+  test("get_bulk_measurements rejects from > to", async () => {
+    const getBulkMeasurements = jest.fn();
+    const client = await setup({ getBulkMeasurements });
+    const result = await client.callTool({
+      name: "get_bulk_measurements",
+      arguments: { systemKey: "ABC123", from: "2026-02-02", to: "2026-02-01" }
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain("must not be after");
+    expect(getBulkMeasurements).not.toHaveBeenCalled();
+  });
+
+  test("get_measurements range error names startDate/endDate", async () => {
+    const getMeasurements = jest.fn();
+    const client = await setup({ getMeasurements });
+    const result = await client.callTool({
+      name: "get_measurements",
+      arguments: {
+        systemKey: "ABC123",
+        startDate: "2026-02-02",
+        endDate: "2026-02-01",
+        measurementType: ["1_1_1"]
+      }
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain(
+      "Invalid range: startDate must not be after endDate."
+    );
+    expect(getMeasurements).not.toHaveBeenCalled();
+  });
+
+  test("large responses are truncated", async () => {
+    const getSystems = jest.fn().mockResolvedValue("x".repeat(300_000));
+    const client = await setup({ getSystems });
+    const result = await client.callTool({ name: "get_systems", arguments: {} });
+    const text = (result.content as Array<{ text: string }>)[0].text;
+    expect(text.length).toBeLessThanOrEqual(200_000 + 200);
+    expect(text).toContain("[Truncated");
+  });
+
+  test("technical-data resource rejects overlong systemKey", async () => {
+    const getTechnicalData = jest.fn();
+    const client = await setup({ getTechnicalData });
+    await expect(
+      client.readResource({ uri: `vcom://systems/${"a".repeat(101)}/technical-data` })
+    ).rejects.toThrow();
+    expect(getTechnicalData).not.toHaveBeenCalled();
+  });
 });

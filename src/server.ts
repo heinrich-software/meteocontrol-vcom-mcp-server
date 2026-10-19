@@ -2,62 +2,19 @@ import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mc
 import { z } from "zod";
 import { VcomClient } from "./api/vcomClient";
 import { Logger, getSafeErrorMessage, sanitizeErrorMessage } from "./utils/logger";
-
-// Custom Zod schemas for validation
-const dateSchema = z.string().refine(
-  (val) => {
-    // Accept YYYY-MM-DD or ISO 8601 format
-    const dateRegex = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d{3})?(Z|[+-]\d{2}:\d{2})?)?$/;
-    return dateRegex.test(val);
-  },
-  { message: "Date must be in YYYY-MM-DD or ISO 8601 format" }
-);
-
-const systemKeySchema = z.string().min(1).max(100).describe("The unique key of the system.");
-
-const limitSchema = z
-  .number()
-  .int()
-  .min(1)
-  .max(1000)
-  .optional()
-  .describe("Max number of items to return (1-1000).");
-
-const hoursIntoFutureSchema = z
-  .number()
-  .int()
-  .min(0)
-  .max(168)
-  .optional()
-  .describe("Hours into the future to forecast (0-168).");
-
-const ticketTitleSchema = z
-  .string()
-  .min(1)
-  .max(255)
-  .describe("Title of the ticket (1-255 characters).");
-
-const ticketDescriptionSchema = z
-  .string()
-  .min(1)
-  .max(5000)
-  .describe("Detailed description of the issue (1-5000 characters).");
-
-const ticketStatusSchema = z
-  .string()
-  .max(50)
-  .optional()
-  .describe("Ticket status (e.g., 'open', 'closed').");
-
-const prioritySchema = z
-  .enum(["low", "normal", "high", "critical"])
-  .optional()
-  .describe("Priority level.");
-
-const resolutionSchema = z
-  .enum(["15min", "hour", "day", "month", "year"])
-  .optional()
-  .describe("Data resolution.");
+import { jsonResult, capText } from "./toolResult";
+import {
+  dateSchema,
+  hoursIntoFutureSchema,
+  isValidRange,
+  limitSchema,
+  prioritySchema,
+  resolutionSchema,
+  systemKeySchema,
+  ticketDescriptionSchema,
+  ticketStatusSchema,
+  ticketTitleSchema
+} from "./validation";
 
 /**
  * Creates and configures the MCP server, registering all tools and resources
@@ -164,6 +121,22 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
   }
 
   /**
+   * Returns an MCP tool error if `from` is after `to`, otherwise null.
+   */
+  function rangeError(fromName: string, toName: string, from?: string, to?: string) {
+    if (isValidRange(from, to)) return null;
+    return {
+      isError: true,
+      content: [
+        {
+          type: "text" as const,
+          text: `Invalid range: ${fromName} must not be after ${toName}.`
+        }
+      ]
+    };
+  }
+
+  /**
    * Sanitizes parameters for audit logging (removes sensitive data).
    */
   function sanitizeParams(params: Record<string, unknown>): Record<string, unknown> {
@@ -232,14 +205,7 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
       return withAuditLog("get_systems", {}, async () => {
         try {
           const systems = await client.getSystems();
-          return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify(systems, null, 2)
-              }
-            ]
-          };
+          return jsonResult(systems);
         } catch (error) {
           return handleApiError(error, "get_systems", "get_systems");
         }
@@ -261,14 +227,7 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
       return withAuditLog("get_system_details", { systemKey }, async () => {
         try {
           const details = await client.getSystemDetails({ systemKey });
-          return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify(details, null, 2)
-              }
-            ]
-          };
+          return jsonResult(details);
         } catch (error) {
           return handleApiError(error, "get_system_details", "get_system_details");
         }
@@ -293,6 +252,8 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
     async ({ systemKey, startDate, endDate, measurementType }) => {
       const configError = ensureCredentials();
       if (configError) return configError;
+      const invalidRange = rangeError("startDate", "endDate", startDate, endDate);
+      if (invalidRange) return invalidRange;
 
       return withAuditLog(
         "get_measurements",
@@ -305,14 +266,7 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
               endDate,
               measurementType
             });
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: JSON.stringify(measurements, null, 2)
-                }
-              ]
-            };
+            return jsonResult(measurements);
           } catch (error) {
             return handleApiError(error, "get_measurements", "get_measurements");
           }
@@ -337,14 +291,7 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
       return withAuditLog("get_tickets", { systemKey, status, limit }, async () => {
         try {
           const tickets = await client.getTickets({ systemKey, status, limit });
-          return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify(tickets, null, 2)
-              }
-            ]
-          };
+          return jsonResult(tickets);
         } catch (error) {
           return handleApiError(error, "get_tickets", "get_tickets");
         }
@@ -372,14 +319,7 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
         async () => {
           try {
             const result = await client.createTicket({ systemKey, title, description, priority });
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: JSON.stringify(result, null, 2)
-                }
-              ]
-            };
+            return jsonResult(result);
           } catch (error) {
             return handleApiError(error, "create_ticket", "create_ticket");
           }
@@ -410,14 +350,7 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
       return withAuditLog("update_ticket", { ticketId, status }, async () => {
         try {
           const result = await client.updateTicket({ ticketId, status, title, description });
-          return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify(result, null, 2)
-              }
-            ]
-          };
+          return jsonResult(result);
         } catch (error) {
           return handleApiError(error, "update_ticket", "update_ticket");
         }
@@ -437,14 +370,7 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
       return withAuditLog("get_abbreviations", {}, async () => {
         try {
           const abbreviations = await client.getAbbreviations();
-          return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify(abbreviations, null, 2)
-              }
-            ]
-          };
+          return jsonResult(abbreviations);
         } catch (error) {
           return handleApiError(error, "get_abbreviations", "get_abbreviations");
         }
@@ -466,14 +392,7 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
       return withAuditLog("get_virtual_meters", { systemKey }, async () => {
         try {
           const meters = await client.getVirtualMeters(systemKey);
-          return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify(meters, null, 2)
-              }
-            ]
-          };
+          return jsonResult(meters);
         } catch (error) {
           return handleApiError(error, "get_virtual_meters", "get_virtual_meters");
         }
@@ -495,14 +414,7 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
       return withAuditLog("get_technical_data", { systemKey }, async () => {
         try {
           const data = await client.getTechnicalData(systemKey);
-          return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify(data, null, 2)
-              }
-            ]
-          };
+          return jsonResult(data);
         } catch (error) {
           return handleApiError(error, "get_technical_data", "get_technical_data");
         }
@@ -524,14 +436,7 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
       return withAuditLog("get_last_data_input", { systemKey }, async () => {
         try {
           const data = await client.getLastDataInput(systemKey);
-          return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify(data, null, 2)
-              }
-            ]
-          };
+          return jsonResult(data);
         } catch (error) {
           return handleApiError(error, "get_last_data_input", "get_last_data_input");
         }
@@ -551,18 +456,13 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
     async ({ systemKey, from, to }) => {
       const configError = ensureCredentials();
       if (configError) return configError;
+      const invalidRange = rangeError("from", "to", from, to);
+      if (invalidRange) return invalidRange;
 
       return withAuditLog("get_bulk_measurements", { systemKey, from, to }, async () => {
         try {
           const data = await client.getBulkMeasurements({ systemKey, from, to });
-          return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify(data, null, 2)
-              }
-            ]
-          };
+          return jsonResult(data);
         } catch (error) {
           return handleApiError(error, "get_bulk_measurements", "get_bulk_measurements");
         }
@@ -588,14 +488,7 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
             systemKey,
             hours_into_future: hoursIntoFuture
           });
-          return {
-            content: [
-              {
-                type: "text",
-                text: JSON.stringify(data, null, 2)
-              }
-            ]
-          };
+          return jsonResult(data);
         } catch (error) {
           return handleApiError(error, "get_forecast", "get_forecast");
         }
@@ -616,6 +509,8 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
     async ({ systemKey, from, to, resolution }) => {
       const configError = ensureCredentials();
       if (configError) return configError;
+      const invalidRange = rangeError("from", "to", from, to);
+      if (invalidRange) return invalidRange;
 
       return withAuditLog(
         "get_satellite_irradiance",
@@ -623,14 +518,7 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
         async () => {
           try {
             const data = await client.getSatelliteIrradiance({ systemKey, from, to, resolution });
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: JSON.stringify(data, null, 2)
-                }
-              ]
-            };
+            return jsonResult(data);
           } catch (error) {
             return handleApiError(error, "get_satellite_irradiance", "get_satellite_irradiance");
           }
@@ -653,6 +541,8 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
     async ({ systemKey, deviceId, from, to, type }) => {
       const configError = ensureCredentials();
       if (configError) return configError;
+      const invalidRange = rangeError("from", "to", from, to);
+      if (invalidRange) return invalidRange;
 
       return withAuditLog(
         "get_virtual_meter_readings",
@@ -666,14 +556,7 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
               to,
               type
             });
-            return {
-              content: [
-                {
-                  type: "text",
-                  text: JSON.stringify(data, null, 2)
-                }
-              ]
-            };
+            return jsonResult(data);
           } catch (error) {
             return handleApiError(
               error,
@@ -742,7 +625,7 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
         contents: [
           {
             uri: uri.href,
-            text: JSON.stringify(systems, null, 2),
+            text: capText(JSON.stringify(systems, null, 2)),
             mimeType: "application/json"
           }
         ]
@@ -777,7 +660,11 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
         };
       }
 
-      const systemKey = variables.systemKey as string;
+      const parsedKey = systemKeySchema.safeParse(variables.systemKey);
+      if (!parsedKey.success) {
+        throw new Error("Invalid systemKey: must be a string of 1-100 characters.");
+      }
+      const systemKey = parsedKey.data;
       const resourceUri = `vcom://systems/${systemKey}/technical-data`;
 
       logger.audit({
@@ -803,7 +690,7 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
           contents: [
             {
               uri: uri.href,
-              text: JSON.stringify(data, null, 2),
+              text: capText(JSON.stringify(data, null, 2)),
               mimeType: "application/json"
             }
           ]
