@@ -7,7 +7,7 @@ export interface VcomClientConfig {
   retryBaseDelay?: number;
   /** HTTP status codes that should trigger a retry (default: [429, 500, 502, 503, 504]) */
   retryStatusCodes?: number[];
-  /** Minimum interval between requests in milliseconds (default: 1000) */
+  /** Minimum interval between requests in milliseconds (default: 2000) */
   minInterval?: number;
   /** Maximum response and request body size in bytes (default: 20000000) */
   maxResponseBytes?: number;

@@ -1,5 +1,13 @@
 import axios, { AxiosError, AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from "axios";
+import {
+  MAX_RATE_LIMIT_WAIT_MS,
+  QuotaExhaustedError,
+  blockedUntil,
+  parseRateLimit
+} from "./rateLimit";
 import { VcomClientConfig } from "./types";
+
+export { QuotaExhaustedError };
 
 export const BASE_URL = "https://api.meteocontrol.de/v2";
 
@@ -16,7 +24,7 @@ export const DEFAULT_CONFIG: Required<VcomClientConfig> = {
   maxRetries: 3,
   retryBaseDelay: 1000,
   retryStatusCodes: [429, 500, 502, 503, 504],
-  minInterval: 1000,
+  minInterval: 2000,
   maxResponseBytes: 20_000_000,
   username: "",
   password: "",
@@ -73,6 +81,7 @@ export class HttpSession {
   private invalidCredentialsAt: number | null = null;
   private loginPromise: Promise<void> | null = null;
   private lastRequestTime: number = 0;
+  private rateLimitedUntil: number = 0;
 
   constructor(apiKey: string, config: VcomClientConfig = {}) {
     this.apiKey = apiKey;
@@ -241,17 +250,45 @@ export class HttpSession {
 
   /**
    * Throttles requests to ensure compliance with rate limits.
-   * Allows parallel calls to be queued accurately.
+   * Allows parallel calls to be queued accurately and holds every caller
+   * back while the server reports an exhausted minute window.
    */
   private async throttle(): Promise<void> {
-    const now = Date.now();
-    const targetTime = Math.max(now, this.lastRequestTime + this.config.minInterval);
-    const wait = targetTime - now;
-    this.lastRequestTime = targetTime;
-
-    if (wait > 0) {
-      await new Promise((resolve) => setTimeout(resolve, wait));
+    let target = this.reserveSlot();
+    for (;;) {
+      await this.sleep(target - Date.now());
+      if (this.rateLimitedUntil <= Date.now()) return;
+      // A response received while waiting closed the window: queue again behind the reset.
+      target = this.reserveSlot();
     }
+  }
+
+  private reserveSlot(): number {
+    const target = Math.max(
+      Date.now(),
+      this.lastRequestTime + this.config.minInterval,
+      this.rateLimitedUntil
+    );
+    this.lastRequestTime = target;
+    return target;
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+  }
+
+  /** Records the rate limit state of a response. Returns true if it delays the next request. */
+  private trackRateLimit(response: { headers?: unknown } | undefined, exceeded: boolean): boolean {
+    if (!response) return false;
+    const until = blockedUntil(
+      parseRateLimit(response.headers),
+      Date.now(),
+      MAX_RATE_LIMIT_WAIT_MS,
+      exceeded
+    );
+    if (until === null) return false;
+    this.rateLimitedUntil = Math.max(this.rateLimitedUntil, until);
+    return true;
   }
 
   private calculateBackoffDelay(attempt: number): number {
@@ -270,6 +307,11 @@ export class HttpSession {
     return this.config.retryStatusCodes.includes(error.response.status);
   }
 
+  private throwIfDailyQuotaExhausted(error: AxiosError): void {
+    const { remainingDay, resetDayRaw } = parseRateLimit(error.response?.headers);
+    if (remainingDay === 0) throw new QuotaExhaustedError(resetDayRaw);
+  }
+
   private async executeWithRetry<T>(
     method: HttpMethod,
     operation: () => Promise<AxiosResponse<T>>
@@ -279,13 +321,19 @@ export class HttpSession {
     for (let attempt = 1; attempt <= this.config.maxRetries; attempt++) {
       try {
         await this.throttle();
-        return await operation();
+        const response = await operation();
+        this.trackRateLimit(response, false);
+        return response;
       } catch (error) {
         if (axios.isAxiosError(error)) {
           lastError = error;
+          const exceeded = error.response?.status === 429;
+          // Daily quota first: the minute window is irrelevant once the day is used up.
+          if (exceeded) this.throwIfDailyQuotaExhausted(error);
+          const waitsForReset = this.trackRateLimit(error.response, exceeded);
           if (this.shouldRetry(method, error, attempt)) {
-            const delay = this.calculateBackoffDelay(attempt);
-            await new Promise((resolve) => setTimeout(resolve, delay));
+            // The throttle already holds the retry back until the minute window resets.
+            if (!waitsForReset) await this.sleep(this.calculateBackoffDelay(attempt));
             continue;
           }
         }

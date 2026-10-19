@@ -189,7 +189,7 @@ Client options of `VcomClient` (programmatic use, not environment variables):
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `minInterval` | 1000 | Minimum time between request starts (ms). |
+| `minInterval` | 2000 | Minimum time between request starts (ms). |
 | `timeout` | 30000 | Request timeout (ms). Also applies to the login request. |
 | `maxRetries` | 3 | Max attempts per request, including the first one. |
 | `retryBaseDelay` | 1000 | Base delay for exponential backoff (ms). |

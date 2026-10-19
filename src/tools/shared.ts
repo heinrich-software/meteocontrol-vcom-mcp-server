@@ -1,6 +1,6 @@
 import { VcomClient } from "../api/vcomClient";
 import { Logger, getSafeErrorMessage, sanitizeErrorMessage } from "../utils/logger";
-import { isResponseTooLarge } from "../api/HttpSession";
+import { QuotaExhaustedError, isResponseTooLarge } from "../api/HttpSession";
 import { isValidRange } from "../validation";
 
 export const READ_ONLY_ANNOTATIONS = { readOnlyHint: true, openWorldHint: true } as const;
@@ -81,7 +81,13 @@ export function createToolContext(client: VcomClient, logger: Logger): ToolConte
     let message = "An unexpected error occurred.";
     let statusCode: number | undefined;
 
-    if (isResponseTooLarge(error)) {
+    if (error instanceof QuotaExhaustedError) {
+      statusCode = 429;
+      const resetHint = error.resetAt
+        ? `It resets at ${error.resetAt}.`
+        : "It resets at the start of the next quota day.";
+      message = `Daily API quota exhausted in ${context}. ${resetHint}`;
+    } else if (isResponseTooLarge(error)) {
       message = `Response exceeded the size limit in ${context}. Please narrow the date range or request fewer measurement types.`;
     } else if (error && typeof error === "object" && "response" in error) {
       const axiosError = error as {

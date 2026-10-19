@@ -367,7 +367,7 @@ const config: VcomClientConfig = {
   maxRetries: 3,         // Max attempts per request (default: 3)
   retryBaseDelay: 1000,  // Base delay for exponential backoff (default: 1000)
   retryStatusCodes: [429, 500, 502, 503, 504],  // Retried for GET/PATCH (POST: only 429)
-  minInterval: 1000,     // Min. time between request starts in ms (default: 1000)
+  minInterval: 2000,     // Min. time between request starts in ms (default: 2000)
   maxResponseBytes: 20_000_000  // Max response size in bytes (default: 20000000)
 };
 

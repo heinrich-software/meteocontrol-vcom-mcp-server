@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer, ServerOptions } from "./server";
 import { VcomClient } from "./api/vcomClient";
+import { QuotaExhaustedError } from "./api/HttpSession";
 import { Logger } from "./utils/logger";
 
 const EXPECTED_TOOLS = [
@@ -180,6 +181,32 @@ describe("MCP server", () => {
     const text = JSON.stringify(result.content);
     expect(text).not.toContain("SECRET-TOKEN");
     expect(text).toContain("Authentication failed");
+  });
+
+  test("quota exhausted error names the reset time", async () => {
+    const resetAt = "Fri, 26 Feb 2016 10:31:31 GMT";
+    const getSystems = jest.fn().mockRejectedValue(new QuotaExhaustedError(resetAt));
+    const client = await setup({ getSystems });
+    const result = await client.callTool({ name: "get_systems", arguments: {} });
+    const text = JSON.stringify(result.content);
+    expect(result.isError).toBe(true);
+    expect(text).toContain("Daily API quota exhausted");
+    expect(text).toContain(resetAt);
+    expect(result.content).toEqual([
+      {
+        type: "text",
+        text: `Error in get_systems: Daily API quota exhausted in get_systems. It resets at ${resetAt}.`
+      }
+    ]);
+  });
+
+  test("quota exhausted error without reset time uses a generic hint", async () => {
+    const getSystems = jest.fn().mockRejectedValue(new QuotaExhaustedError(null));
+    const client = await setup({ getSystems });
+    const result = await client.callTool({ name: "get_systems", arguments: {} });
+    expect(JSON.stringify(result.content)).toContain(
+      "It resets at the start of the next quota day."
+    );
   });
 
   test("get_current_time returns ISO UTC string", async () => {

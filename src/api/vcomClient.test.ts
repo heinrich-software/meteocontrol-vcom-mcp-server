@@ -54,8 +54,8 @@ describe("VcomClient", () => {
       await jest.advanceTimersByTimeAsync(0);
       expect(mockClientInstance.get).toHaveBeenCalledTimes(1);
 
-      // Default minInterval is 1000ms
-      await jest.advanceTimersByTimeAsync(999);
+      // Default minInterval is 2000ms
+      await jest.advanceTimersByTimeAsync(1999);
       expect(mockClientInstance.get).toHaveBeenCalledTimes(1);
 
       await jest.advanceTimersByTimeAsync(1);

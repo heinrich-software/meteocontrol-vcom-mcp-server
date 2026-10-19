@@ -1,5 +1,5 @@
 import axios, { AxiosError } from "axios";
-import { HttpSession, isResponseTooLarge } from "./HttpSession";
+import { HttpSession, QuotaExhaustedError, isResponseTooLarge } from "./HttpSession";
 import { VcomClientConfig } from "./types";
 
 jest.mock("axios");
@@ -511,6 +511,272 @@ describe("HttpSession", () => {
       await jest.advanceTimersByTimeAsync(1);
       expect(instance.get).toHaveBeenCalledTimes(3);
       await all;
+    });
+
+    it("default minInterval is 2000", async () => {
+      instance.get.mockResolvedValue({ data: {} });
+      const session = new HttpSession("test-api-key", { username: "u", password: "p" });
+
+      const both = Promise.all([session.get("/a"), session.get("/b")]);
+
+      await jest.advanceTimersByTimeAsync(1999);
+      expect(instance.get).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(1);
+      expect(instance.get).toHaveBeenCalledTimes(2);
+      await both;
+    });
+  });
+
+  describe("rate limit headers", () => {
+    const NOW = new Date("2016-02-25T10:31:57.000Z");
+    const resetIn = (ms: number): string => new Date(NOW.getTime() + ms).toUTCString();
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jest.setSystemTime(NOW);
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("remaining minute 0 delays next request until reset", async () => {
+      instance.get.mockResolvedValue({
+        data: {},
+        headers: {
+          "x-ratelimit-remaining-minute": "0",
+          "x-ratelimit-reset-minute": resetIn(30_000)
+        }
+      });
+      const session = createSession();
+
+      const first = session.get("/a");
+      await jest.advanceTimersByTimeAsync(0);
+      await first;
+      const second = session.get("/b");
+
+      await jest.advanceTimersByTimeAsync(29_999);
+      expect(instance.get).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(1);
+      expect(instance.get).toHaveBeenCalledTimes(2);
+      await second;
+    });
+
+    it("callers already queued also wait for the reset", async () => {
+      instance.get.mockResolvedValue({
+        data: {},
+        headers: {
+          "x-ratelimit-remaining-minute": "0",
+          "x-ratelimit-reset-minute": resetIn(30_000)
+        }
+      });
+      const session = createSession({ minInterval: 100 });
+
+      const all = Promise.all([session.get("/a"), session.get("/b")]);
+
+      await jest.advanceTimersByTimeAsync(29_999);
+      expect(instance.get).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(1);
+      expect(instance.get).toHaveBeenCalledTimes(2);
+      await all;
+    });
+
+    it("remaining minute above 0 does not delay", async () => {
+      instance.get.mockResolvedValue({
+        data: {},
+        headers: {
+          "x-ratelimit-remaining-minute": "4",
+          "x-ratelimit-reset-minute": resetIn(30_000)
+        }
+      });
+      const session = createSession();
+
+      const both = Promise.all([session.get("/a"), session.get("/b")]);
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(instance.get).toHaveBeenCalledTimes(2);
+      await both;
+    });
+
+    it("the minute wait is capped at 65 seconds", async () => {
+      instance.get.mockResolvedValue({
+        data: {},
+        headers: {
+          "x-ratelimit-remaining-minute": "0",
+          "x-ratelimit-reset-minute": resetIn(3_600_000)
+        }
+      });
+      const session = createSession();
+
+      const first = session.get("/a");
+      await jest.advanceTimersByTimeAsync(0);
+      await first;
+      const second = session.get("/b");
+
+      await jest.advanceTimersByTimeAsync(64_999);
+      expect(instance.get).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(1);
+      expect(instance.get).toHaveBeenCalledTimes(2);
+      await second;
+    });
+
+    it("429 with remaining day 0 throws QuotaExhaustedError without retry", async () => {
+      const resetDay = "Fri, 26 Feb 2016 10:31:31 GMT";
+      instance.get.mockRejectedValue({
+        isAxiosError: true,
+        response: {
+          status: 429,
+          headers: { "x-ratelimit-remaining-day": "0", "x-ratelimit-reset-day": resetDay }
+        }
+      });
+      const session = createSession();
+
+      const request = session.get("/a");
+      const assertion = expect(request).rejects.toBeInstanceOf(QuotaExhaustedError);
+      await jest.advanceTimersByTimeAsync(0);
+      await assertion;
+
+      await expect(request).rejects.toMatchObject({ resetAt: resetDay });
+      expect(instance.get).toHaveBeenCalledTimes(1);
+    });
+
+    it("daily quota 429 does not block later requests until the minute reset", async () => {
+      instance.get
+        .mockRejectedValueOnce({
+          isAxiosError: true,
+          response: {
+            status: 429,
+            headers: {
+              "x-ratelimit-remaining-day": "0",
+              "x-ratelimit-reset-day": "Fri, 26 Feb 2016 10:31:31 GMT",
+              "x-ratelimit-remaining-minute": "0",
+              "x-ratelimit-reset-minute": resetIn(30_000)
+            }
+          }
+        })
+        .mockResolvedValueOnce({ data: {} });
+      const session = createSession({ minInterval: 100 });
+
+      const first = session.get("/a");
+      const assertion = expect(first).rejects.toBeInstanceOf(QuotaExhaustedError);
+      await jest.advanceTimersByTimeAsync(0);
+      await assertion;
+
+      const second = session.get("/b");
+      await jest.advanceTimersByTimeAsync(99);
+      expect(instance.get).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(1);
+      expect(instance.get).toHaveBeenCalledTimes(2);
+      await second;
+    });
+
+    it("post 429 with remaining day 0 throws QuotaExhaustedError after one call", async () => {
+      instance.post.mockRejectedValue({
+        isAxiosError: true,
+        response: { status: 429, headers: { "x-ratelimit-remaining-day": "0" } }
+      });
+      const session = createSession();
+
+      const request = session.post("/tickets", {});
+      const assertion = expect(request).rejects.toMatchObject({ resetAt: null });
+      await jest.advanceTimersByTimeAsync(0);
+      await assertion;
+
+      expect(instance.post).toHaveBeenCalledTimes(1);
+    });
+
+    it("repeated 429s with reset headers stop after maxRetries attempts", async () => {
+      instance.get.mockImplementation(() =>
+        Promise.reject({
+          isAxiosError: true,
+          response: {
+            status: 429,
+            headers: {
+              "x-ratelimit-remaining-minute": "0",
+              "x-ratelimit-reset-minute": resetIn(10_000),
+              "x-ratelimit-remaining-day": "100"
+            }
+          }
+        })
+      );
+      const session = createSession({ maxRetries: 3 });
+
+      const request = session.get("/a");
+      const assertion = expect(request).rejects.toMatchObject({
+        response: { status: 429 }
+      });
+      await jest.advanceTimersByTimeAsync(10_000);
+      await jest.advanceTimersByTimeAsync(10_000);
+      await jest.advanceTimersByTimeAsync(60_000);
+      await assertion;
+
+      expect(instance.get).toHaveBeenCalledTimes(3);
+    });
+
+    it("429 waits for minute reset before retry", async () => {
+      instance.get
+        .mockRejectedValueOnce({
+          isAxiosError: true,
+          response: {
+            status: 429,
+            headers: {
+              "x-ratelimit-remaining-minute": "0",
+              "x-ratelimit-reset-minute": resetIn(10_000),
+              "x-ratelimit-remaining-day": "328"
+            }
+          }
+        })
+        .mockResolvedValueOnce({ data: { ok: true } });
+      const session = createSession();
+
+      const request = session.get("/a");
+
+      await jest.advanceTimersByTimeAsync(9_999);
+      expect(instance.get).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(1);
+      expect(instance.get).toHaveBeenCalledTimes(2);
+      await expect(request).resolves.toMatchObject({ data: { ok: true } });
+    });
+
+    it("429 without rate limit headers falls back to backoff", async () => {
+      instance.get
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 429 } })
+        .mockResolvedValueOnce({ data: { ok: true } });
+      const session = createSession({ retryBaseDelay: 500 });
+
+      const request = session.get("/a");
+
+      await jest.advanceTimersByTimeAsync(0);
+      expect(instance.get).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(700);
+      expect(instance.get).toHaveBeenCalledTimes(2);
+      await request;
+    });
+
+    it("post is retried on 429 after the minute reset", async () => {
+      instance.post
+        .mockRejectedValueOnce({
+          isAxiosError: true,
+          response: { status: 429, headers: { "x-ratelimit-reset-minute": resetIn(5_000) } }
+        })
+        .mockResolvedValueOnce({ data: { id: "T1" } });
+      const session = createSession();
+
+      const request = session.post("/tickets", {});
+
+      await jest.advanceTimersByTimeAsync(4_999);
+      expect(instance.post).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(1);
+      expect(instance.post).toHaveBeenCalledTimes(2);
+      await request;
     });
   });
 });

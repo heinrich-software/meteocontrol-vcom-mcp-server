@@ -75,13 +75,19 @@ Backoff delay: `retryBaseDelay * 2^(attempt-1)` with +-25% jitter, capped at 30 
 
 ## ⚡ Throttling & Performance
 
-To comply with the MeteoControl API rate limits (default 1 request/second) while still allowing parallelized workflows, we use a "Next-Available-Slot" queuing system.
+To comply with the MeteoControl API rate limits (default 1 request every 2 seconds; the per-minute and per-day limits depend on the API plan) while still allowing parallelized workflows, we use a "Next-Available-Slot" queuing system.
 
 ### How it works:
 1. When multiple requests are triggered (e.g., via `Promise.all`), they all call the `throttle()` method in `HttpSession`.
 2. The `throttle()` method calculates the exact timestamp the next request is allowed to start based on `lastRequestTime + minInterval`.
 3. It updates `lastRequestTime` immediately and returns a timer promise.
-4. This allows multiple requests to overlap in time: Request 2 can start its request phase exactly 1 second after Request 1 started, regardless of whether Request 1 has finished.
+4. This allows multiple requests to overlap in time: Request 2 can start its request phase exactly `minInterval` after Request 1 started, regardless of whether Request 1 has finished.
+
+### Rate limit headers:
+- After every response `HttpSession` reads the `X-RateLimit-*` headers (`src/api/rateLimit.ts`).
+- If `X-RateLimit-Remaining-Minute` is `0`, no request starts before `X-RateLimit-Reset-Minute` (wait capped at 65 seconds). Callers that are already queued wait too.
+- On 429 with `X-RateLimit-Remaining-Day: 0`, the request fails with `QuotaExhaustedError` and is not retried. The tool error names the reset time.
+- On any other 429, the retry waits for the minute reset. Without the header, the exponential backoff applies.
 
 ### Result:
 For tools like `get_measurements` with multiple types, this reduces total latency by roughly 15-20% compared to a strictly sequential "Wait-for-Finish" approach.
