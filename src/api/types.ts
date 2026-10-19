@@ -24,10 +24,7 @@ export interface VcomClientConfig {
 }
 
 export interface MeasurementResponse {
-  data: Array<{
-    systemKey: string;
-    [key: string]: unknown;
-  }>;
+  data: Record<string, Array<{ timestamp: string; value: unknown; interval?: number }>>;
 }
 
 export interface MeasurementPoint {

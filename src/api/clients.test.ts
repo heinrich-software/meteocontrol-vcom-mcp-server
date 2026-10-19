@@ -19,7 +19,6 @@ function createSession(data: unknown = { ok: true }) {
 describe("SystemsClient", () => {
   it.each([
     ["getSystems", [], "/systems", {}],
-    ["getAbbreviations", [], "/systems/abbreviations", {}],
     ["getSystemDetails", [{ systemKey: "A B" }], "/systems/A%20B", {}],
     ["getSystemObject", ["A/B"], "/systems/A%2FB", {}],
     ["getTechnicalData", ["ABC12"], "/systems/ABC12/technical-data", {}],
@@ -96,34 +95,41 @@ describe("MeasurementsClient", () => {
   });
 
   describe("getMeasurements", () => {
-    it("keeps only the requested system and converts values to numbers or null", async () => {
+    function sessionFor(payloads: (types: string[]) => unknown) {
+      const get = jest.fn(async (path: string) => {
+        const ids = decodeURIComponent(path.split("/abbreviations/")[1].split("/measurements")[0]);
+        return { data: payloads(ids.split(",")) };
+      });
+      return { get, session: { get } as unknown as HttpSession };
+    }
+
+    it("requests the per-system basics endpoint and converts values to numbers or null", async () => {
       const { get, session } = createSession({
-        data: [
-          {
-            systemKey: "SYS1",
-            E_Z_EVU: [
-              { timestamp: "t1", value: "1.5" },
-              { timestamp: "t2", value: 2 },
-              { timestamp: "t3", value: "" },
-              { timestamp: "t4", value: "abc" },
-              { timestamp: "t5", value: null },
-              { timestamp: "t6", value: Infinity }
-            ]
-          },
-          { systemKey: "OTHER", E_Z_EVU: [{ timestamp: "t7", value: 9 }] },
-          { systemKey: "SYS1" },
-          { systemKey: "SYS1", E_Z_EVU: "not-an-array" }
-        ]
+        data: {
+          E_Z_EVU: [
+            { timestamp: "t1", value: "1.5" },
+            { timestamp: "t2", value: 2, interval: 300 },
+            { timestamp: "t3", value: "" },
+            { timestamp: "t4", value: "abc" },
+            { timestamp: "t5", value: null },
+            { timestamp: "t6", value: Infinity }
+          ]
+        }
       });
 
       const result = await new MeasurementsClient(session).getMeasurements({
         systemKey: "SYS1",
         startDate: range.from,
         endDate: range.to,
-        measurementType: ["E_Z_EVU"]
+        measurementType: ["E_Z_EVU"],
+        resolution: "hour"
       });
 
-      expect(get).toHaveBeenCalledWith("/systems/abbreviations/E_Z_EVU/measurements", range, {});
+      expect(get).toHaveBeenCalledWith(
+        "/systems/SYS1/basics/abbreviations/E_Z_EVU/measurements",
+        { ...range, resolution: "hour" },
+        {}
+      );
       expect(result.measurements).toEqual([
         { timestamp: "t1", type: "E_Z_EVU", value: 1.5, systemKey: "SYS1" },
         { timestamp: "t2", type: "E_Z_EVU", value: 2, systemKey: "SYS1" },
@@ -134,7 +140,73 @@ describe("MeasurementsClient", () => {
       ]);
     });
 
-    it("returns no points for a response without a data array", async () => {
+    it("chunks 12 types into 3 basics calls", async () => {
+      const types = Array.from({ length: 12 }, (_, i) => `A${i + 1}`);
+      const { get, session } = sessionFor((ids) => ({
+        data: Object.fromEntries(ids.map((id) => [id, [{ timestamp: `t-${id}`, value: 1 }]]))
+      }));
+
+      const result = await new MeasurementsClient(session).getMeasurements({
+        systemKey: "S1",
+        startDate: range.from,
+        endDate: range.to,
+        measurementType: types
+      });
+
+      expect(get.mock.calls.map((call) => call[0]).sort()).toEqual([
+        "/systems/S1/basics/abbreviations/A1,A2,A3,A4,A5/measurements",
+        "/systems/S1/basics/abbreviations/A11,A12/measurements",
+        "/systems/S1/basics/abbreviations/A6,A7,A8,A9,A10/measurements"
+      ]);
+      expect(result.measurements.map((m) => m.type)).toEqual(types);
+    });
+
+    it("merges by requested type order, then by returned timestamp order", async () => {
+      const { session } = sessionFor(() => ({
+        data: {
+          B: [
+            { timestamp: "t2", value: 22 },
+            { timestamp: "t1", value: 21 }
+          ],
+          A: [{ timestamp: "t1", value: 11 }]
+        }
+      }));
+
+      const result = await new MeasurementsClient(session).getMeasurements({
+        systemKey: "S1",
+        startDate: range.from,
+        endDate: range.to,
+        measurementType: ["B", "A"]
+      });
+
+      expect(result.measurements.map((m) => `${m.type}:${m.timestamp}`)).toEqual([
+        "B:t2",
+        "B:t1",
+        "A:t1"
+      ]);
+    });
+
+    it("encodes each id and skips types missing from the response", async () => {
+      const { get, session } = createSession({ data: { "A/1": [{ timestamp: "t", value: 1 }] } });
+
+      const result = await new MeasurementsClient(session).getMeasurements({
+        systemKey: "S 1",
+        startDate: range.from,
+        endDate: range.to,
+        measurementType: ["A/1", "B C"]
+      });
+
+      expect(get).toHaveBeenCalledWith(
+        "/systems/S%201/basics/abbreviations/A%2F1,B%20C/measurements",
+        range,
+        {}
+      );
+      expect(result.measurements).toEqual([
+        { timestamp: "t", type: "A/1", value: 1, systemKey: "S 1" }
+      ]);
+    });
+
+    it("returns no points for a response without a data object", async () => {
       const { session } = createSession({ data: "nope" });
 
       const result = await new MeasurementsClient(session).getMeasurements({
@@ -148,13 +220,31 @@ describe("MeasurementsClient", () => {
     });
   });
 
-  it.each([
-    [
-      "getBulkMeasurements",
-      [{ systemKey: "S 1", ...range }],
+  it("getBulkMeasurements joins abbreviations and deviceIds", async () => {
+    const { get, session } = createSession({ "2026-01-01T00:00:00Z": { G_M0: 1 } });
+
+    const result = await new MeasurementsClient(session).getBulkMeasurements({
+      systemKey: "S 1",
+      ...range,
+      resolution: "hour",
+      abbreviations: ["G_M0", "E_Z_EVU"],
+      deviceIds: ["D1", "D2"]
+    });
+
+    expect(get).toHaveBeenCalledWith(
       "/systems/S%201/bulk/measurements",
-      range
-    ],
+      {
+        ...range,
+        resolution: "hour",
+        abbreviations: "G_M0,E_Z_EVU",
+        deviceIds: "D1,D2"
+      },
+      {}
+    );
+    expect(result).toEqual({ "2026-01-01T00:00:00Z": { G_M0: 1 } });
+  });
+
+  it.each([
     ["getBasicsAbbreviations", ["S1"], "/systems/S1/basics/abbreviations", {}],
     ["getBasicsAbbreviationInfo", ["S1", "A/1"], "/systems/S1/basics/abbreviations/A%2F1", {}],
     [

@@ -7,11 +7,6 @@ export class SystemsClient extends BaseClient {
     return response.data;
   }
 
-  async getAbbreviations() {
-    const response = await this._get(`/systems/abbreviations`);
-    return response.data;
-  }
-
   async getSystemDetails(params: { systemKey: string }) {
     const response = await this._get(
       `/systems/${this.encode(params.systemKey)}`,

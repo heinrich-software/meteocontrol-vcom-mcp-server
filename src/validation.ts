@@ -102,7 +102,55 @@ export const prioritySchema = z
   .optional()
   .describe("Priority level.");
 
-export const resolutionSchema = z
-  .enum(["15min", "hour", "day", "month", "year"])
-  .optional()
-  .describe("Data resolution.");
+export const measurementResolutionSchema = z.enum([
+  "interval",
+  "fifteen-minutes",
+  "thirty-minutes",
+  "hour",
+  "day",
+  "month",
+  "year"
+]);
+
+export const satelliteResolutionSchema = z.enum(["interval", "hour", "day", "month", "year"]);
+
+export const bulkResolutionSchema = z.enum([
+  "interval",
+  "fifteen-minutes",
+  "thirty-minutes",
+  "hour",
+  "day"
+]);
+
+const DAY_MS = 86_400_000;
+
+type SpanLimit = { ms: number; label: string };
+
+/** Maximum from/to span per resolution; `null` means unlimited. */
+export const MAX_SPAN: Record<string, SpanLimit | null> = {
+  interval: { ms: 31 * DAY_MS, label: "31 days" },
+  "fifteen-minutes": { ms: 31 * DAY_MS, label: "31 days" },
+  "thirty-minutes": { ms: 31 * DAY_MS, label: "31 days" },
+  hour: { ms: 31 * DAY_MS, label: "31 days" },
+  day: { ms: 60 * DAY_MS, label: "60 days" },
+  month: { ms: 366 * DAY_MS, label: "1 year" },
+  year: null
+};
+
+export const BULK_MAX_SPAN: SpanLimit = { ms: DAY_MS, label: "24 hours" };
+
+/**
+ * Returns an error message if the from/to span exceeds `limit`, otherwise null.
+ * Offset-less datetimes are interpreted as UTC.
+ */
+export function spanError(
+  from: string,
+  to: string,
+  limit: SpanLimit | null,
+  resolution: string
+): string | null {
+  if (limit === null) return null;
+  const span = Date.parse(normalizeDate(to)) - Date.parse(normalizeDate(from));
+  if (span <= limit.ms) return null;
+  return `Invalid range: the maximum span for resolution "${resolution}" is ${limit.label}.`;
+}

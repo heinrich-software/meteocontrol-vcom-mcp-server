@@ -1,4 +1,15 @@
-import { dateSchema, idSchema, isValidRange, systemKeySchema } from "./validation";
+import {
+  BULK_MAX_SPAN,
+  MAX_SPAN,
+  bulkResolutionSchema,
+  dateSchema,
+  idSchema,
+  isValidRange,
+  measurementResolutionSchema,
+  satelliteResolutionSchema,
+  spanError,
+  systemKeySchema
+} from "./validation";
 
 describe("dateSchema", () => {
   test.each([
@@ -59,5 +70,65 @@ describe("idSchema / systemKeySchema", () => {
     for (const value of ["ABC123", "E_Z-1.2", "...a", "a.."]) {
       expect(schema.safeParse(value).success).toBe(true);
     }
+  });
+});
+
+describe("resolution schemas", () => {
+  test.each([
+    [measurementResolutionSchema, "fifteen-minutes"],
+    [measurementResolutionSchema, "year"],
+    [satelliteResolutionSchema, "hour"],
+    [bulkResolutionSchema, "thirty-minutes"]
+  ])("accepts %#", (schema, value) => {
+    expect(schema.safeParse(value).success).toBe(true);
+  });
+
+  test.each([
+    [measurementResolutionSchema, "15min"],
+    [satelliteResolutionSchema, "15min"],
+    [satelliteResolutionSchema, "fifteen-minutes"],
+    [bulkResolutionSchema, "month"],
+    [bulkResolutionSchema, "15min"]
+  ])("rejects %#", (schema, value) => {
+    expect(schema.safeParse(value).success).toBe(false);
+  });
+});
+
+describe("spanError", () => {
+  const DAY = 86_400_000;
+  const at = (ms: number) => new Date(Date.UTC(2026, 0, 1) + ms).toISOString();
+  const from = at(0);
+
+  test("interval allows 31 days and rejects 31 days plus one second", () => {
+    expect(spanError(from, at(31 * DAY), MAX_SPAN.interval, "interval")).toBeNull();
+    expect(spanError(from, at(31 * DAY + 1000), MAX_SPAN.interval, "interval")).toBe(
+      'Invalid range: the maximum span for resolution "interval" is 31 days.'
+    );
+  });
+
+  test("day allows 60 days and rejects 61 days", () => {
+    expect(spanError(from, at(60 * DAY), MAX_SPAN.day, "day")).toBeNull();
+    expect(spanError(from, at(61 * DAY), MAX_SPAN.day, "day")).toContain("60 days");
+  });
+
+  test("month limit is labelled 1 year", () => {
+    expect(spanError(from, at(366 * DAY), MAX_SPAN.month, "month")).toBeNull();
+    expect(spanError(from, at(367 * DAY), MAX_SPAN.month, "month")).toContain("1 year");
+  });
+
+  test("year has no limit", () => {
+    expect(MAX_SPAN.year).toBeNull();
+    expect(spanError(from, at(5000 * DAY), MAX_SPAN.year, "year")).toBeNull();
+  });
+
+  test("bulk allows 24 hours and rejects 24 hours plus one second", () => {
+    expect(spanError(from, at(DAY), BULK_MAX_SPAN, "interval")).toBeNull();
+    expect(spanError(from, at(DAY + 1000), BULK_MAX_SPAN, "interval")).toContain("24 hours");
+  });
+
+  test("treats offset-less datetimes as UTC", () => {
+    expect(
+      spanError("2026-03-28T00:00:00", "2026-03-29T00:00:00", BULK_MAX_SPAN, "interval")
+    ).toBeNull();
   });
 });

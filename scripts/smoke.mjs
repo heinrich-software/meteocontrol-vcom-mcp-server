@@ -27,6 +27,17 @@ function countItems(result) {
   }
 }
 
+function firstSystemKey(result) {
+  const text = result.content?.find((part) => part.type === "text")?.text;
+  try {
+    const parsed = JSON.parse(text ?? "");
+    const systems = Array.isArray(parsed) ? parsed : parsed?.data;
+    return Array.isArray(systems) ? systems[0]?.key : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: [serverPath],
@@ -40,11 +51,26 @@ try {
   const { tools } = await client.listTools();
   console.log(`tools: ${tools.length}`);
 
-  for (const name of ["get_current_time", "get_systems", "get_abbreviations"]) {
-    const result = await client.callTool({ name, arguments: {} });
+  const calls = [
+    { name: "get_current_time", arguments: {} },
+    { name: "get_systems", arguments: {} }
+  ];
+  let systemKey;
+  for (const { name, arguments: args } of calls) {
+    const result = await client.callTool({ name, arguments: args });
     const status = result.isError ? "error" : "ok";
     console.log(`${name}: ${status}, items: ${result.isError ? 0 : countItems(result)}`);
     if (result.isError) failed = true;
+    if (name === "get_systems" && !result.isError) systemKey = firstSystemKey(result);
+  }
+
+  if (systemKey) {
+    const result = await client.callTool({ name: "get_abbreviations", arguments: { systemKey } });
+    const status = result.isError ? "error" : "ok";
+    console.log(`get_abbreviations: ${status}, items: ${result.isError ? 0 : countItems(result)}`);
+    if (result.isError) failed = true;
+  } else {
+    console.log("get_abbreviations: skipped, no system available");
   }
 } catch (error) {
   console.error(

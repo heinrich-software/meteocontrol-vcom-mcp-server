@@ -32,12 +32,14 @@ describe("Performance Benchmark", () => {
 
   it("should fetch multiple measurements faster than sequential", async () => {
     jest.useFakeTimers();
-    const types = ["type1", "type2", "type3"];
+    // 11 types are split into 3 requests of at most 5 abbreviations each
+    const types = Array.from({ length: 11 }, (_, i) => `type${i + 1}`);
+    const requestCount = 3;
 
     // Sequential execution would take 1300ms: 100 + (500 + 100) + (500 + 100).
     // Parallel execution with the throttle queue starts the requests at
     // 0, 500 and 1000ms; the last one ends at 1000 + 100 = 1100ms.
-    const expectedDuration = (types.length - 1) * 500 + 100;
+    const expectedDuration = (requestCount - 1) * 500 + 100;
 
     let resolved = false;
     const pending = client
@@ -57,6 +59,6 @@ describe("Performance Benchmark", () => {
     await jest.advanceTimersByTimeAsync(1);
     await pending;
     expect(resolved).toBe(true);
-    expect(mockClientInstance.get).toHaveBeenCalledTimes(types.length);
+    expect(mockClientInstance.get).toHaveBeenCalledTimes(requestCount);
   });
 });

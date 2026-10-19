@@ -242,12 +242,7 @@ describe("VcomClient", () => {
   describe("Measurements", () => {
     it("getMeasurements should fetch and transform data", async () => {
       const mockResponse = {
-        data: [
-          {
-            systemKey: "sys1",
-            "1_1_1": [{ timestamp: "2023-01-01T00:00:00", value: 10 }]
-          }
-        ]
+        data: { "1_1_1": [{ timestamp: "2023-01-01T00:00:00", value: 10 }] }
       };
       mockClientInstance.get.mockResolvedValue({ data: mockResponse });
       const result = await client.getMeasurements({
@@ -262,12 +257,7 @@ describe("VcomClient", () => {
 
     it("getMeasurements should convert string values to numbers", async () => {
       const mockResponse = {
-        data: [
-          {
-            systemKey: "sys1",
-            "1_1_1": [{ timestamp: "2023-01-01T00:00:00", value: "42.5" }]
-          }
-        ]
+        data: { "1_1_1": [{ timestamp: "2023-01-01T00:00:00", value: "42.5" }] }
       };
       mockClientInstance.get.mockResolvedValue({ data: mockResponse });
       const result = await client.getMeasurements({
@@ -280,38 +270,16 @@ describe("VcomClient", () => {
       expect(typeof result.measurements[0].value).toBe("number");
     });
 
-    it("getMeasurements returns only the requested system", async () => {
-      const mockResponse = {
-        data: [
-          { systemKey: "A", E_Z_EVU: [{ timestamp: "t1", value: 1 }] },
-          { systemKey: "B", E_Z_EVU: [{ timestamp: "t1", value: 2 }] }
-        ]
-      };
-      mockClientInstance.get.mockResolvedValue({ data: mockResponse });
-      const result = await client.getMeasurements({
-        systemKey: "A",
-        startDate: "2023-01-01",
-        endDate: "2023-01-02",
-        measurementType: ["E_Z_EVU"]
-      });
-      expect(result.measurements).toEqual([
-        { timestamp: "t1", type: "E_Z_EVU", value: 1, systemKey: "A" }
-      ]);
-    });
-
     it("getMeasurements maps non-numeric values to null", async () => {
       const mockResponse = {
-        data: [
-          {
-            systemKey: "A",
-            E_Z_EVU: [
-              { timestamp: "t1", value: "n/a" },
-              { timestamp: "t2", value: "" },
-              { timestamp: "t3", value: null },
-              { timestamp: "t4", value: "12.5" }
-            ]
-          }
-        ]
+        data: {
+          E_Z_EVU: [
+            { timestamp: "t1", value: "n/a" },
+            { timestamp: "t2", value: "" },
+            { timestamp: "t3", value: null },
+            { timestamp: "t4", value: "12.5" }
+          ]
+        }
       };
       mockClientInstance.get.mockResolvedValue({ data: mockResponse });
       const result = await client.getMeasurements({

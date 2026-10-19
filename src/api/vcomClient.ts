@@ -17,7 +17,6 @@ export class VcomClient {
 
   // Systems
   public getSystems;
-  public getAbbreviations;
   public getSystemDetails;
   public getSystemObject;
   public getTechnicalData;
@@ -56,7 +55,6 @@ export class VcomClient {
 
     // Systems
     this.getSystems = this.systems.getSystems.bind(this.systems);
-    this.getAbbreviations = this.systems.getAbbreviations.bind(this.systems);
     this.getSystemDetails = this.systems.getSystemDetails.bind(this.systems);
     this.getSystemObject = this.systems.getSystemObject.bind(this.systems);
     this.getTechnicalData = this.systems.getTechnicalData.bind(this.systems);

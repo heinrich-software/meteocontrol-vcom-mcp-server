@@ -227,6 +227,148 @@ describe("MCP server", () => {
     expect(getBulkMeasurements).not.toHaveBeenCalled();
   });
 
+  test("get_abbreviations requires systemKey and queries the system", async () => {
+    const getBasicsAbbreviations = jest.fn().mockResolvedValue({ data: ["G_M0"] });
+    const client = await setup({ getBasicsAbbreviations });
+
+    const missing = await client.callTool({ name: "get_abbreviations", arguments: {} });
+    expect(missing.isError).toBe(true);
+    expect(getBasicsAbbreviations).not.toHaveBeenCalled();
+
+    const result = await client.callTool({
+      name: "get_abbreviations",
+      arguments: { systemKey: "ABC123" }
+    });
+    expect(result.isError).toBeFalsy();
+    expect(getBasicsAbbreviations).toHaveBeenCalledWith("ABC123");
+    expect(JSON.stringify(result.content)).toContain("G_M0");
+  });
+
+  test("get_measurements passes resolution and rejects an unknown one", async () => {
+    const getMeasurements = jest.fn().mockResolvedValue({ measurements: [] });
+    const client = await setup({ getMeasurements });
+    const base = {
+      systemKey: "ABC123",
+      startDate: "2026-01-01",
+      endDate: "2026-01-02",
+      measurementType: ["1_1_1"]
+    };
+
+    await client.callTool({
+      name: "get_measurements",
+      arguments: { ...base, resolution: "fifteen-minutes" }
+    });
+    expect(getMeasurements).toHaveBeenCalledWith(
+      expect.objectContaining({ resolution: "fifteen-minutes" })
+    );
+
+    getMeasurements.mockClear();
+    const rejected = await client.callTool({
+      name: "get_measurements",
+      arguments: { ...base, resolution: "15min" }
+    });
+    expect(rejected.isError).toBe(true);
+    expect(getMeasurements).not.toHaveBeenCalled();
+  });
+
+  test("get_measurements rejects a span above the resolution limit", async () => {
+    const getMeasurements = jest.fn();
+    const client = await setup({ getMeasurements });
+    const base = { systemKey: "ABC123", measurementType: ["1_1_1"] };
+
+    const interval = await client.callTool({
+      name: "get_measurements",
+      arguments: { ...base, startDate: "2026-01-01", endDate: "2026-02-02" }
+    });
+    expect(interval.isError).toBe(true);
+    expect(JSON.stringify(interval.content)).toContain(
+      'maximum span for resolution \\"interval\\" is 31 days'
+    );
+
+    const year = await client.callTool({
+      name: "get_measurements",
+      arguments: { ...base, startDate: "2020-01-01", endDate: "2026-02-02", resolution: "year" }
+    });
+    expect(year.isError).toBeFalsy();
+  });
+
+  test("get_bulk_measurements rejects a span above 24 hours", async () => {
+    const getBulkMeasurements = jest.fn();
+    const client = await setup({ getBulkMeasurements });
+    const result = await client.callTool({
+      name: "get_bulk_measurements",
+      arguments: { systemKey: "ABC123", from: "2026-02-01T00:00:00Z", to: "2026-02-02T01:00:00Z" }
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain("24 hours");
+    expect(getBulkMeasurements).not.toHaveBeenCalled();
+  });
+
+  test("get_bulk_measurements passes resolution, abbreviations and deviceIds", async () => {
+    const getBulkMeasurements = jest.fn().mockResolvedValue({});
+    const client = await setup({ getBulkMeasurements });
+    await client.callTool({
+      name: "get_bulk_measurements",
+      arguments: {
+        systemKey: "ABC123",
+        from: "2026-02-01T00:00:00Z",
+        to: "2026-02-02T00:00:00Z",
+        resolution: "hour",
+        abbreviations: ["G_M0"],
+        deviceIds: ["D1"]
+      }
+    });
+    expect(getBulkMeasurements).toHaveBeenCalledWith({
+      systemKey: "ABC123",
+      from: "2026-02-01T00:00:00Z",
+      to: "2026-02-02T00:00:00Z",
+      resolution: "hour",
+      abbreviations: ["G_M0"],
+      deviceIds: ["D1"]
+    });
+  });
+
+  test("get_bulk_measurements rejects minute resolution and bad device ids", async () => {
+    const getBulkMeasurements = jest.fn();
+    const client = await setup({ getBulkMeasurements });
+    const base = { systemKey: "ABC123", from: "2026-02-01", to: "2026-02-01" };
+    for (const extra of [{ resolution: "month" }, { deviceIds: ["../x"] }]) {
+      const result = await client.callTool({
+        name: "get_bulk_measurements",
+        arguments: { ...base, ...extra }
+      });
+      expect(result.isError).toBe(true);
+    }
+    expect(getBulkMeasurements).not.toHaveBeenCalled();
+  });
+
+  test("get_satellite_irradiance rejects 15min and enforces the span", async () => {
+    const getSatelliteIrradiance = jest.fn().mockResolvedValue({ data: [] });
+    const client = await setup({ getSatelliteIrradiance });
+    const base = { systemKey: "ABC123", from: "2026-01-01", to: "2026-01-02" };
+
+    const legacy = await client.callTool({
+      name: "get_satellite_irradiance",
+      arguments: { ...base, resolution: "15min" }
+    });
+    expect(legacy.isError).toBe(true);
+
+    const tooLong = await client.callTool({
+      name: "get_satellite_irradiance",
+      arguments: { ...base, to: "2026-03-01" }
+    });
+    expect(tooLong.isError).toBe(true);
+    expect(JSON.stringify(tooLong.content)).toContain("31 days");
+    expect(getSatelliteIrradiance).not.toHaveBeenCalled();
+
+    const ok = await client.callTool({
+      name: "get_satellite_irradiance",
+      arguments: { ...base, resolution: "day" }
+    });
+    expect(ok.isError).toBeFalsy();
+    expect(getSatelliteIrradiance).toHaveBeenCalledWith({ ...base, resolution: "day" });
+  });
+
   test("get_measurements range error names startDate/endDate", async () => {
     const getMeasurements = jest.fn();
     const client = await setup({ getMeasurements });

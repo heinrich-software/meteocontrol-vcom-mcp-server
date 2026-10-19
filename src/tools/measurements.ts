@@ -2,14 +2,31 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { jsonResult } from "../toolResult";
 import {
+  BULK_MAX_SPAN,
+  MAX_SPAN,
+  bulkResolutionSchema,
   dateSchema,
   hoursIntoFutureSchema,
-  resolutionSchema,
+  idSchema,
+  measurementResolutionSchema,
+  satelliteResolutionSchema,
+  spanError,
   systemKeySchema
 } from "../validation";
 import { READ_ONLY_ANNOTATIONS } from "./shared";
 import type { ServerOptions } from "../server";
-import type { ToolContext } from "./shared";
+import type { ToolContext, ToolErrorResult } from "./shared";
+
+function spanErrorResult(
+  from: string,
+  to: string,
+  limit: Parameters<typeof spanError>[2],
+  resolution: string
+): ToolErrorResult | null {
+  const message = spanError(from, to, limit, resolution);
+  if (!message) return null;
+  return { isError: true, content: [{ type: "text" as const, text: message }] };
+}
 
 export function registerMeasurementTools(
   server: McpServer,
@@ -23,17 +40,17 @@ export function registerMeasurementTools(
     "get_abbreviations",
     {
       title: "List measurement abbreviations",
-      description: "List available measurement abbreviations/types.",
-      inputSchema: {},
+      description: "List the measurement abbreviations/types available for a system.",
+      inputSchema: { systemKey: systemKeySchema },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async () => {
+    async ({ systemKey }) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
-      return withAuditLog("get_abbreviations", {}, async () => {
+      return withAuditLog("get_abbreviations", { systemKey }, async () => {
         try {
-          const abbreviations = await client.getAbbreviations();
+          const abbreviations = await client.getBasicsAbbreviations(systemKey);
           return jsonResult(abbreviations);
         } catch (error) {
           return handleApiError(error, "get_abbreviations", "get_abbreviations");
@@ -57,26 +74,40 @@ export function registerMeasurementTools(
           .array(z.string().min(1).max(50))
           .min(1)
           .max(20)
-          .describe("List of measurement IDs to retrieve (e.g., '1_1_1'). Max 20 types.")
+          .describe("List of measurement IDs to retrieve (e.g., '1_1_1'). Max 20 types."),
+        resolution: measurementResolutionSchema
+          .optional()
+          .describe(
+            "Data resolution, defaults to interval. Max span: 31 days (interval, fifteen-minutes, thirty-minutes, hour), 60 days (day), 1 year (month), unlimited (year)."
+          )
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, startDate, endDate, measurementType }) => {
+    async ({ systemKey, startDate, endDate, measurementType, resolution }) => {
       const configError = ensureCredentials();
       if (configError) return configError;
       const invalidRange = rangeError("startDate", "endDate", startDate, endDate);
       if (invalidRange) return invalidRange;
+      const effectiveResolution = resolution ?? "interval";
+      const tooLong = spanErrorResult(
+        startDate,
+        endDate,
+        MAX_SPAN[effectiveResolution],
+        effectiveResolution
+      );
+      if (tooLong) return tooLong;
 
       return withAuditLog(
         "get_measurements",
-        { systemKey, startDate, endDate, measurementType },
+        { systemKey, startDate, endDate, measurementType, resolution },
         async () => {
           try {
             const measurements = await client.getMeasurements({
               systemKey,
               startDate,
               endDate,
-              measurementType
+              measurementType,
+              resolution
             });
             return jsonResult(measurements);
           } catch (error) {
@@ -92,23 +123,44 @@ export function registerMeasurementTools(
     "get_bulk_measurements",
     {
       title: "Get bulk measurements",
-      description: "Retrieve bulk measurements for a system and time range.",
+      description:
+        "Retrieve bulk measurements for a system and time range of at most 24 hours, optionally filtered by abbreviations and devices.",
       inputSchema: {
         systemKey: systemKeySchema,
         from: dateSchema.describe("Start date/time in YYYY-MM-DD or ISO 8601 format."),
-        to: dateSchema.describe("End date/time in YYYY-MM-DD or ISO 8601 format.")
+        to: dateSchema.describe(
+          "End date/time in YYYY-MM-DD or ISO 8601 format. At most 24 hours after from."
+        ),
+        resolution: bulkResolutionSchema
+          .optional()
+          .describe("Data resolution, defaults to interval."),
+        abbreviations: z
+          .array(z.string().min(1).max(50))
+          .min(1)
+          .max(20)
+          .optional()
+          .describe("Only return these measurement abbreviations (max 20)."),
+        deviceIds: z
+          .array(idSchema(100))
+          .min(1)
+          .max(50)
+          .optional()
+          .describe("Only return these device IDs (max 50).")
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, from, to }) => {
+    async ({ systemKey, from, to, resolution, abbreviations, deviceIds }) => {
       const configError = ensureCredentials();
       if (configError) return configError;
       const invalidRange = rangeError("from", "to", from, to);
       if (invalidRange) return invalidRange;
+      const tooLong = spanErrorResult(from, to, BULK_MAX_SPAN, resolution ?? "interval");
+      if (tooLong) return tooLong;
 
-      return withAuditLog("get_bulk_measurements", { systemKey, from, to }, async () => {
+      const params = { systemKey, from, to, resolution, abbreviations, deviceIds };
+      return withAuditLog("get_bulk_measurements", params, async () => {
         try {
-          const data = await client.getBulkMeasurements({ systemKey, from, to });
+          const data = await client.getBulkMeasurements(params);
           return jsonResult(data);
         } catch (error) {
           return handleApiError(error, "get_bulk_measurements", "get_bulk_measurements");
@@ -128,7 +180,11 @@ export function registerMeasurementTools(
         systemKey: systemKeySchema,
         from: dateSchema.describe("Start date/time in YYYY-MM-DD or ISO 8601 format."),
         to: dateSchema.describe("End date/time in YYYY-MM-DD or ISO 8601 format."),
-        resolution: resolutionSchema
+        resolution: satelliteResolutionSchema
+          .optional()
+          .describe(
+            "Data resolution, defaults to hour. Max span: 31 days (interval, hour), 60 days (day), 1 year (month), unlimited (year)."
+          )
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
@@ -137,6 +193,9 @@ export function registerMeasurementTools(
       if (configError) return configError;
       const invalidRange = rangeError("from", "to", from, to);
       if (invalidRange) return invalidRange;
+      const effectiveResolution = resolution ?? "hour";
+      const tooLong = spanErrorResult(from, to, MAX_SPAN[effectiveResolution], effectiveResolution);
+      if (tooLong) return tooLong;
 
       return withAuditLog(
         "get_satellite_irradiance",

@@ -9,6 +9,14 @@ function toNumericValue(raw: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+const MAX_ABBREVIATIONS_PER_REQUEST = 5;
+
+function chunk<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
+  return chunks;
+}
+
 export class MeasurementsClient extends BaseClient {
   async getAbbreviationMeasurements(params: {
     abbreviationIds: string[];
@@ -30,44 +38,61 @@ export class MeasurementsClient extends BaseClient {
     startDate: string;
     endDate: string;
     measurementType: string[];
+    resolution?: string;
   }): Promise<{ measurements: MeasurementPoint[] }> {
-    // Parallelize requests using the optimized wait queue in HttpSession
-    const requests = params.measurementType.map(async (type) => {
-      const response = await this._get<MeasurementResponse>(
-        `/systems/abbreviations/${this.encode(type)}/measurements`,
-        { from: params.startDate, to: params.endDate }
-      );
+    const types = [...new Set(params.measurementType)];
+    const path = (ids: string[]) =>
+      `/systems/${this.encode(params.systemKey)}/basics/abbreviations/${ids.map(this.encode).join(",")}/measurements`;
 
-      const responseData = response.data;
-      if (!responseData || !Array.isArray(responseData.data)) return [];
+    // Requests are queued and throttled by HttpSession
+    const responses = await Promise.all(
+      chunk(types, MAX_ABBREVIATIONS_PER_REQUEST).map((ids) =>
+        this._get<MeasurementResponse>(path(ids), {
+          from: params.startDate,
+          to: params.endDate,
+          resolution: params.resolution
+        })
+      )
+    );
 
-      const results: MeasurementPoint[] = [];
-      for (const entry of responseData.data) {
-        if (entry.systemKey !== params.systemKey) continue;
-        const measurements = entry[type];
-        if (!measurements || !Array.isArray(measurements)) continue;
+    const byType = new Map<string, unknown>();
+    for (const response of responses) {
+      const data = response.data?.data;
+      if (!data || typeof data !== "object") continue;
+      for (const [type, points] of Object.entries(data)) byType.set(type, points);
+    }
 
-        for (const m of measurements as Array<{ timestamp: string; value: unknown }>) {
-          results.push({
-            timestamp: m.timestamp,
-            type,
-            value: toNumericValue(m.value),
-            systemKey: entry.systemKey
-          });
-        }
+    const measurements: MeasurementPoint[] = [];
+    for (const type of types) {
+      const points = byType.get(type);
+      if (!Array.isArray(points)) continue;
+      for (const point of points as Array<{ timestamp: string; value: unknown }>) {
+        measurements.push({
+          timestamp: point.timestamp,
+          type,
+          value: toNumericValue(point.value),
+          systemKey: params.systemKey
+        });
       }
-      return results;
-    });
-
-    const resultsArray = await Promise.all(requests);
-    return { measurements: resultsArray.flat() };
+    }
+    return { measurements };
   }
 
-  async getBulkMeasurements(params: { systemKey: string; from: string; to: string }) {
+  async getBulkMeasurements(params: {
+    systemKey: string;
+    from: string;
+    to: string;
+    resolution?: string;
+    abbreviations?: string[];
+    deviceIds?: string[];
+  }) {
     const path = `/systems/${this.encode(params.systemKey)}/bulk/measurements`;
     const response = await this._get(path, {
       from: params.from,
-      to: params.to
+      to: params.to,
+      resolution: params.resolution,
+      abbreviations: params.abbreviations?.join(","),
+      deviceIds: params.deviceIds?.join(",")
     });
     return response.data;
   }
