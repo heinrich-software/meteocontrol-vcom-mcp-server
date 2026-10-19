@@ -3,6 +3,7 @@ import { AnalyticsClient } from "./AnalyticsClient";
 import { DevicesClient } from "./DevicesClient";
 import { HttpSession } from "./HttpSession";
 import { MeasurementsClient } from "./MeasurementsClient";
+import { PortfolioClient } from "./PortfolioClient";
 import { SystemsClient } from "./SystemsClient";
 import { TicketsClient } from "./TicketsClient";
 
@@ -706,5 +707,72 @@ describe("AnalyticsClient", () => {
     );
 
     expect(get).toHaveBeenCalledWith(path, range, { signal });
+  });
+});
+
+describe("PortfolioClient", () => {
+  it("getPortfolioAbbreviations requests the list with the portfolio cache TTL", async () => {
+    const { get, session } = createSession([{ abbreviationId: "E_Z_EVU" }]);
+    const { signal } = new AbortController();
+
+    const result = await new PortfolioClient(session).getPortfolioAbbreviations({ signal });
+
+    expect(get).toHaveBeenCalledWith(
+      "/systems/abbreviations",
+      {},
+      { cacheTtlMs: CACHE_TTL_MS.portfolioAbbreviations, signal }
+    );
+    expect(result).toEqual([{ abbreviationId: "E_Z_EVU" }]);
+  });
+
+  it("getPortfolioAbbreviations works without call options", async () => {
+    const { get, session } = createSession([]);
+
+    await new PortfolioClient(session).getPortfolioAbbreviations();
+
+    expect(get).toHaveBeenCalledWith(
+      "/systems/abbreviations",
+      {},
+      { cacheTtlMs: CACHE_TTL_MS.portfolioAbbreviations }
+    );
+  });
+
+  it("getPortfolioMeasurements joins and encodes the abbreviation IDs", async () => {
+    const data = [{ systemKey: "ABCDE", E_Z_EVU: [{ timestamp: "t", value: "52.182" }] }];
+    const { get, session } = createSession(data);
+    const { signal } = new AbortController();
+
+    const result = await new PortfolioClient(session).getPortfolioMeasurements(
+      {
+        abbreviations: ["E_Z_EVU", "A/B"],
+        from: "2026-02-01",
+        to: "2026-02-03",
+        resolution: "day"
+      },
+      { signal }
+    );
+
+    expect(get).toHaveBeenCalledWith(
+      "/systems/abbreviations/E_Z_EVU,A%2FB/measurements",
+      { from: "2026-02-01", to: "2026-02-03", resolution: "day" },
+      { signal }
+    );
+    expect(result).toEqual(data);
+  });
+
+  it("getPortfolioMeasurements omits an unset resolution", async () => {
+    const { get, session } = createSession([]);
+
+    await new PortfolioClient(session).getPortfolioMeasurements({
+      abbreviations: ["E_Z_EVU"],
+      from: "2026-02-01",
+      to: "2026-02-03"
+    });
+
+    expect(get).toHaveBeenCalledWith(
+      "/systems/abbreviations/E_Z_EVU/measurements",
+      { from: "2026-02-01", to: "2026-02-03" },
+      {}
+    );
   });
 });

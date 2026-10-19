@@ -3,6 +3,7 @@ import { SystemsClient } from "./SystemsClient";
 import { MeasurementsClient } from "./MeasurementsClient";
 import { DevicesClient } from "./DevicesClient";
 import { AnalyticsClient } from "./AnalyticsClient";
+import { PortfolioClient } from "./PortfolioClient";
 import { TicketsClient } from "./TicketsClient";
 import { VcomClientConfig } from "./types";
 
@@ -18,6 +19,7 @@ export class VcomClient {
   private tickets: TicketsClient;
   private devices: DevicesClient;
   private analytics: AnalyticsClient;
+  private portfolio: PortfolioClient;
 
   // Systems
   public getSystems;
@@ -47,6 +49,10 @@ export class VcomClient {
   public getEnvironmentalSavings;
   public getYieldProjection;
 
+  // Portfolio
+  public getPortfolioAbbreviations;
+  public getPortfolioMeasurements;
+
   // Tickets & Virtual Meters
   public getTickets;
   public createTicket;
@@ -61,6 +67,7 @@ export class VcomClient {
     this.tickets = new TicketsClient(session);
     this.devices = new DevicesClient(session);
     this.analytics = new AnalyticsClient(session);
+    this.portfolio = new PortfolioClient(session);
 
     // Systems
     this.getSystems = this.systems.getSystems.bind(this.systems);
@@ -91,6 +98,10 @@ export class VcomClient {
     this.getKpiTargets = this.analytics.getKpiTargets.bind(this.analytics);
     this.getEnvironmentalSavings = this.analytics.getEnvironmentalSavings.bind(this.analytics);
     this.getYieldProjection = this.analytics.getYieldProjection.bind(this.analytics);
+
+    // Portfolio
+    this.getPortfolioAbbreviations = this.portfolio.getPortfolioAbbreviations.bind(this.portfolio);
+    this.getPortfolioMeasurements = this.portfolio.getPortfolioMeasurements.bind(this.portfolio);
 
     // Tickets & Virtual Meters
     this.getTickets = this.tickets.getTickets.bind(this.tickets);

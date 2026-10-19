@@ -29,7 +29,9 @@ const EXPECTED_TOOLS = [
   "get_inverter_pr",
   "get_kpi_targets",
   "get_environmental_savings",
-  "get_yield_projection"
+  "get_yield_projection",
+  "get_portfolio_abbreviations",
+  "get_portfolio_measurements"
 ].sort();
 
 const CALL_OPTIONS = { signal: expect.any(AbortSignal) };
@@ -60,11 +62,11 @@ describe("MCP server", () => {
     consoleErrorSpy.mockRestore();
   });
 
-  test("default tools/list has 22 read-only tools", async () => {
+  test("default tools/list has 24 read-only tools", async () => {
     const client = await setup({});
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(READ_ONLY_TOOLS);
-    expect(tools).toHaveLength(22);
+    expect(tools).toHaveLength(24);
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint).toBe(true);
       expect(tool.annotations?.openWorldHint).toBe(tool.name !== "get_current_time");
@@ -78,7 +80,7 @@ describe("MCP server", () => {
     const client = await setup({}, { enableWriteTools: true });
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(EXPECTED_TOOLS);
-    expect(tools).toHaveLength(24);
+    expect(tools).toHaveLength(26);
 
     const byName = new Map(tools.map((t) => [t.name, t]));
     expect(byName.get("create_ticket")?.annotations).toEqual({
