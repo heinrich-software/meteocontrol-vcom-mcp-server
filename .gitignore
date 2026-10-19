@@ -26,5 +26,3 @@ npm-debug.log*
 
 # Tests
 coverage/
-.claude-flow
-.swarm
