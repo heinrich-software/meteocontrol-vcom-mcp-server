@@ -82,6 +82,16 @@ describe("MCP prompts", () => {
     }
   });
 
+  test("health check only compares specific yield when power and units are verified", async () => {
+    const client = await setup();
+    const text = await promptText(client, "system_health_check", { systemKey: "E1234" });
+    expect(text).toContain("previous full day");
+    expect(text).toMatch(/nominalPower[^\n]*(positive|finite)/i);
+    expect(text).toMatch(/units?[^\n]*(compatible|match|established)/i);
+    expect(text).toMatch(/comparison[^\n]*(not determinable|cannot be determined)/i);
+    expect(text).toMatch(/do not[^\n]*(health|underperformance|status)/i);
+  });
+
   test("monthly_performance_report spells out the month and the tools", async () => {
     const client = await setup();
     const text = await promptText(client, "monthly_performance_report", {
@@ -104,6 +114,18 @@ describe("MCP prompts", () => {
     ]) {
       expect(text).toContain(needle);
     }
+  });
+
+  test("monthly report guards specific-yield comparison on valid power and compatible units", async () => {
+    const client = await setup();
+    const text = await promptText(client, "monthly_performance_report", {
+      systemKey: "E1234",
+      month: "2026-03"
+    });
+    expect(text).toMatch(/nominalPower[^\n]*(positive|finite)/i);
+    expect(text).toMatch(/units?[^\n]*(compatible|match|established)/i);
+    expect(text).toMatch(/comparison[^\n]*(not determinable|cannot be determined)/i);
+    expect(text).toMatch(/do not[^\n]*(underperformance|performance status)/i);
   });
 
   test("monthly_performance_report uses the correct last day for February", async () => {

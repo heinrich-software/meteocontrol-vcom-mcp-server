@@ -51,8 +51,8 @@ function healthCheckText(systemKey: string): string {
     `3. Call get_tickets with systemKey ${systemKey} and status ["open"]. Note priority and age.`,
     "4. Call get_current_time to get today's date.",
     `5. Call get_measurements with systemKey ${systemKey}, measurementType ["E_Z_EVU"], the previous full day as startDate and endDate, and resolution "day". If the ID is not available, look it up with get_abbreviations.`,
-    `6. Call get_technical_data with systemKey ${systemKey} and use nominalPower to normalize the measured value to specific yield.`,
-    `7. Call get_simulation with systemKey ${systemKey}, the previous full day as from and to, and resolution "day". Compare measured and simulated values, noting any unit uncertainty.`,
+    `6. Call get_technical_data with systemKey ${systemKey}. Calculate specific yield only if nominalPower is a positive finite number and the measurement and nominalPower units are independently established as compatible. Do not assume unit compatibility from these tools.`,
+    `7. Call get_simulation with systemKey ${systemKey}, the previous full day as from and to, and resolution "day". Compare measured and simulated values only when their units are independently established as compatible. If either comparison cannot be verified, state that it is not determinable and do not derive health or underperformance status from it.`,
     "",
     "Finish with a short summary: status (ok, warning or critical), the main findings and the next action."
   ].join("\n");
@@ -64,7 +64,7 @@ function monthlyReportText(systemKey: string, month: string): string {
     `Write a performance report for system ${systemKey} for ${month} (${first} to ${last}).`,
     "",
     `1. Call get_measurements with systemKey ${systemKey}, measurementType ["E_Z_EVU"], startDate ${first}, endDate ${last} and resolution "day". If the ID is not available, look it up with get_abbreviations.`,
-    `2. Call get_technical_data with systemKey ${systemKey} and use nominalPower to normalize the monthly total to specific yield.`,
+    `2. Call get_technical_data with systemKey ${systemKey}. Calculate specific yield only if nominalPower is a positive finite number and the measurement and nominalPower units are independently established as compatible. Do not assume unit compatibility from these tools. If the comparison is not determinable, state that clearly and do not derive underperformance or performance status from it.`,
     `3. Call get_measurements with systemKey ${systemKey}, source "calculations", measurementType ["PR", "VFG"], startDate ${first}, endDate ${last} and resolution month. PR is the performance ratio, VFG the availability.`,
     `4. Call get_kpi_targets with systemKey ${systemKey}, kind "pr" and again with systemKey ${systemKey}, kind "availability". Use the target for month ${month.slice(5)} (January is month 1).`,
     "5. Compare PR with the PR target and VFG with the availability target.",

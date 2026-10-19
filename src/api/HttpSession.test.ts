@@ -628,6 +628,39 @@ describe("HttpSession", () => {
       expect(instance.post).not.toHaveBeenCalled();
     });
 
+    it.each(["post", "patch"] as const)(
+      "does not start a %s write when cancellation occurs just before send",
+      async (method) => {
+        const session = createSession({ minInterval: 0 });
+        const controller = new AbortController();
+        const request = session[method]("/tickets", { x: 1 }, { signal: controller.signal });
+        controller.abort();
+
+        await expect(request).rejects.toMatchObject({ name: "AbortError" });
+        expect(instance[method]).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each(["post", "patch"] as const)(
+      "does not cancel a %s write after it has been sent",
+      async (method) => {
+        let resolveWrite: (value: { data: { ok: true } }) => void = () => {};
+        instance[method].mockReturnValue(new Promise((resolve) => (resolveWrite = resolve)));
+        const session = createSession({ minInterval: 0 });
+        const controller = new AbortController();
+        const request = session[method]("/tickets", { x: 1 }, { signal: controller.signal });
+        for (let turn = 0; turn < 5 && !instance[method].mock.calls.length; turn++) {
+          await Promise.resolve();
+        }
+        expect(instance[method]).toHaveBeenCalledTimes(1);
+
+        controller.abort();
+        resolveWrite({ data: { ok: true } });
+        await expect(request).resolves.toMatchObject({ data: { ok: true } });
+        expect(instance[method]).toHaveBeenCalledWith("/tickets", { x: 1 });
+      }
+    );
+
     it("abort during minute-reset wait rejects with AbortError", async () => {
       instance.get.mockResolvedValue({
         data: {},

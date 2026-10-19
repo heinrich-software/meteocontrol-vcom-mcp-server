@@ -368,6 +368,7 @@ export class HttpSession {
         await this.throttle(signal);
         // A request queued behind the throttle must not go out once the quota is used up.
         this.throwIfQuotaBlocked();
+        throwIfAborted(signal);
         const response = await operation();
         this.trackDailyQuota(response);
         this.trackRateLimit(response, false);
