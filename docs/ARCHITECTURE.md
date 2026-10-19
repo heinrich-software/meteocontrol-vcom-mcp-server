@@ -38,7 +38,7 @@ Entry and server:
 - **`src/index.ts`**: Shebang (`#!/usr/bin/env node`). Loads a `.env` file with `dotenv`, calls `loadConfig(process.env)`, creates the `Logger` and the `VcomClient`, logs warnings for invalid or missing settings, and connects the server to a `StdioServerTransport`. It closes the server on `SIGINT` and `SIGTERM` and exits with code 0.
 - **`src/config.ts`**: `loadConfig(env)` returns a typed `AppConfig`. It validates `LOG_LEVEL`, `METEOCONTROL_ENABLE_WRITE_TOOLS`, `METEOCONTROL_MIN_INTERVAL_MS` and `METEOCONTROL_CACHE`. Invalid values fall back to the default and add a warning. Missing credentials are listed in `missing`. There are no placeholder credentials.
 - **`src/server.ts`**: `createServer(client, logger, options)` builds the `McpServer`, creates the `ToolContext` and calls the `register*` functions of `src/tools/`. `create_ticket` and `update_ticket` are registered only if `options.enableWriteTools` is true. The factory has no module-level state, so tests can build a server with a mock client (see `src/server.test.ts`, which uses an in-memory transport).
-- **`src/validation.ts`**: Zod schemas for dates, IDs, enums and ticket fields. It also holds the span table (`MAX_SPAN`), the bulk limit, and the checks `isValidRange`, `spanError`, `pairError` and `forecastWindowError`.
+- **`src/validation.ts`**: Zod schemas for dates (`dateSchema`), datetimes (`datetimeSchema`, time part required), IDs, measurement abbreviations (`abbreviationSchema`, the ID rule), ticket IDs (digits only), enums and ticket fields. It also holds the span table (`MAX_SPAN`), the bulk limit, and the checks `isValidRange`, `spanError`, `pairError` and `forecastWindowError`.
 - **`src/toolResult.ts`**: `jsonResult` and `resourceContent` cap output at 200,000 characters and append a truncation note.
 
 ## Tool layer
@@ -79,7 +79,7 @@ graph TD
 ```
 
 - **VcomClient**: Facade. The constructor creates one `HttpSession` and passes it to the three domain clients.
-- **Domain clients**: Build paths and query parameters and map responses. `MeasurementsClient.getMeasurements` splits the abbreviations into groups of 5 (the API limit per call), runs the calls in parallel through the session, and maps non-numeric values to `null`.
+- **Domain clients**: Build paths and query parameters and map responses. `MeasurementsClient.getMeasurements` splits the abbreviations into groups of 5 (the API limit per call), runs the calls one after another through the session and stops at the first error, and maps non-numeric values to `null`. Entries in a measurement array that are not objects (for example `null`) are skipped.
 - **BaseClient**: Forwards `_get`, `_post` and `_patch` to the session and encodes path segments.
 
 ## HttpSession
@@ -112,9 +112,9 @@ sequenceDiagram
 ```
 
 - The client ID and secret default to the public values documented by meteocontrol (`vcom-api`). `METEOCONTROL_CLIENT_ID` and `METEOCONTROL_CLIENT_SECRET` can override them. The secret identifies the API client. It is not a user secret.
-- A token is usable until 60 seconds before `expires_in` has passed. Then the session tries the refresh token first. If VCOM rejects it (400 or 401), the session discards it and logs in with the password.
+- A token is usable until 60 seconds before `expires_in` has passed. Then the session tries the refresh token first. If VCOM rejects it (400 or 401), the session discards it and logs in with the password. This also applies when a request gets a 401 and a refresh token exists: the session refreshes first and uses the password only if the refresh fails.
 - Concurrent callers share one in-flight token request (single-flight), so parallel tool calls cause one login.
-- A 401 on the password login throws `Invalid MeteoControl username or password.` and starts a 60-second cooldown. During the cooldown the same error is thrown without a request, so repeated tool calls with wrong credentials do not send repeated login requests.
+- A 401, or a 400 (OAuth `invalid_grant`), on the password login throws `Invalid MeteoControl username or password.` and starts a 60-second cooldown. During the cooldown the same error is thrown without a request, so repeated tool calls with wrong credentials do not send repeated login requests.
 - On a 401 for any other request, the session clears the token (only if it is the token that request used), fetches a new one and repeats the request once.
 - Login requests are sent directly, not through the throttle.
 
@@ -127,8 +127,10 @@ Requests use a "next available slot" queue. `throttle()` reserves a start time o
 `src/api/rateLimit.ts` reads the `X-RateLimit-*` headers case-insensitively.
 
 - After every response, `Remaining-Minute: 0` sets `rateLimitedUntil` to `Reset-Minute` (wait capped at 65 seconds). A request that is already waiting in the throttle checks this value again when its slot arrives, so queued callers wait for the reset too.
-- A 429 response counts as an exhausted minute window, whatever the remaining count says.
+- A 429 response counts as an exhausted minute window, whatever the remaining count says. The session waits for the reset only when `Reset-Minute` is present and in the future. Otherwise the retry uses the exponential backoff.
+- Clock skew: `parseRateLimit` also reads the response `Date` header. The wait is `reset - Date`, added to the local clock. Without a usable `Date` header the local clock is used. This applies to `Reset-Minute` and `Reset-Day`.
 - A 429 with `Remaining-Day: 0` throws `QuotaExhaustedError`. It is not retried. The tool error contains the raw `Reset-Day` value.
+- Quota state: after a 429 with `Remaining-Day: 0`, or after any response with `Remaining-Day: 0`, the session stores `quotaExhaustedUntil` (`dailyQuotaBlockedUntil` in `rateLimit.ts`). It is the `Reset-Day` time, or now plus 60 seconds if the header is missing or unreadable, and at most now plus 24 hours. While `Date.now() < quotaExhaustedUntil`, `executeWithRetry` throws `QuotaExhaustedError` before the throttle and sends no request. The check runs again after the throttle wait, so queued callers stop too.
 
 ### Retry policy
 
@@ -160,7 +162,7 @@ Other rules:
 ## Security and sanitization
 
 - **Write tools are opt-in**: `create_ticket` and `update_ticket` exist only with `METEOCONTROL_ENABLE_WRITE_TOOLS=true`.
-- **Validation**: Every tool argument is validated with Zod (`src/validation.ts`). IDs that become path segments accept only letters, digits, `.`, `_` and `-`.
+- **Validation**: Every tool argument is validated with Zod (`src/validation.ts`). IDs that become path segments accept only letters, digits, `.`, `_` and `-`. This includes measurement abbreviations. Parameters that the VCOM API types as `datetime` need a time part. `ticketId` accepts digits only.
 - **Output cap and size limit**: Tool output is capped at 200,000 characters. API responses over 20,000,000 bytes are rejected.
 - **Error sanitization**: `sanitizeErrorMessage` removes local paths and stack traces and limits length. `getSafeErrorMessage` maps HTTP statuses to fixed texts.
 - **Logging**: Logs are JSON lines on stderr. Stdout carries only MCP protocol messages.

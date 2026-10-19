@@ -54,11 +54,11 @@ The server registers 13 read-only tools. `create_ticket` and `update_ticket` are
 | `get_technical_data` | Get nominal power, site area, panels, inverters and system configurations of a system. |
 | `get_last_data_input` | Get the time of the last data input of a system. |
 | `get_abbreviations` | List the measurement abbreviations (types) available for a system. Requires `systemKey`. |
-| `get_measurements` | Get measurements of one system for a time range, with optional `resolution`. |
+| `get_measurements` | Get measurements of one system for a time range, with optional `resolution`. Abbreviations come from `get_abbreviations`. |
 | `get_bulk_measurements` | Get bulk measurements for a range of at most 24 hours, optionally filtered by abbreviations and devices. |
 | `get_satellite_irradiance` | Get satellite-based irradiance for a system. |
-| `get_forecast` | Get the power forecast of a system, optionally with `from`/`to`, `resolution` and `category`. |
-| `get_tickets` | List VCOM tickets with optional filters. |
+| `get_forecast` | Get the power forecast of a system, optionally with `from`/`to` (datetimes with a time part), `resolution` and `category`. |
+| `get_tickets` | List VCOM tickets with optional filters. Date filters are datetimes with a time part. |
 | `get_virtual_meters` | List the virtual meters of a system. |
 | `get_virtual_meter_readings` | Get the readings of one virtual meter. |
 | `get_current_time` | Return the current UTC time, so the assistant can resolve relative dates such as "last 2 days". |
@@ -66,6 +66,8 @@ The server registers 13 read-only tools. `create_ticket` and `update_ticket` are
 | `update_ticket` (opt-in) | Update fields of an existing VCOM ticket. |
 
 The server also offers two read-only resources: `vcom://systems` and `vcom://systems/{systemKey}/technical-data`.
+
+Some parameters are `datetime` only in the VCOM API and reject a date-only value: `from`/`to` of `get_forecast`, the date filters of `get_tickets`, `createdAt` of `create_ticket` and `rectifiedAt` of `update_ticket`. Use a value such as `2026-01-01T00:00:00Z`. After VCOM reports an exhausted daily quota, the server sends no request until the quota resets. See [docs/API.md](docs/API.md#rate-limits-and-retries).
 
 ## Configuration
 

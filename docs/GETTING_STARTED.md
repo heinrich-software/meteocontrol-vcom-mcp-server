@@ -252,7 +252,7 @@ Other limits:
 - `get_bulk_measurements`: at most 24 hours.
 - `get_forecast` with `from` and `to`: at most 1 month, and future values at most 96 hours from now.
 
-A date without a time, such as `2026-02-01`, counts as 00:00:00 UTC of that day in these checks. A datetime without a UTC offset also counts as UTC. The server sends your value unchanged to VCOM.
+A date without a time, such as `2026-02-01`, counts as 00:00:00 UTC of that day in these checks. This applies to `get_measurements`, `get_bulk_measurements`, `get_satellite_irradiance` and `get_virtual_meter_readings`. Other parameters need a full datetime such as `2026-02-01T00:00:00Z`: `from` and `to` of `get_forecast`, the date filters of `get_tickets`, `createdAt` and `rectifiedAt`. A datetime without a UTC offset also counts as UTC. The server sends your value unchanged to VCOM.
 
 To cover all of January with the `day` resolution, use `from=2026-01-01` and `to=2026-02-01`. That range is 31 days long and fits the 60-day limit. If you use `to=2026-01-31`, the end of the range is the start of 31 January.
 
@@ -293,7 +293,7 @@ Set the value in the `env` object of your client configuration, for example `"ME
 ### What costs quota
 
 - Each tool call that reaches VCOM costs at least one API call against your daily quota.
-- `get_measurements` makes one API call per 5 measurement types. 12 types need 3 calls.
+- `get_measurements` makes one API call per 5 measurement types. 12 types need 3 calls. The calls run one after another. After the first error, the server sends no more calls.
 - The login request has its own, lower limit (10 per minute according to the VCOM documentation). The server reuses the access token and renews it with the refresh token, so it logs in rarely.
 - Failed reads are retried up to 3 attempts in total, with increasing waits. Each retry sends another request. A `POST` request is retried only on 429.
 
@@ -315,7 +315,9 @@ Measurements, forecasts, tickets and the last data input are never cached. The c
 VCOM reports the remaining requests in the headers of every response. The server uses them:
 
 - When the per-minute limit is used up, the server holds back all requests until the minute window resets (at most 65 seconds). You see a delay, not an error.
-- When VCOM rejects a request because the daily quota is used up, the server does not retry. It returns this error: `Daily API quota exhausted in <tool>. It resets at <time>.` Retrying does not help before that time.
+- When VCOM rejects a request with a 429 because the daily quota is used up, or any response reports `X-RateLimit-Remaining-Day: 0`, the server does not retry. It returns this error: `Daily API quota exhausted in <tool>. It resets at <time>.` Until that time, every tool call that needs VCOM returns the same error without a request. If VCOM gives no reset time, the block lasts 60 seconds. It never lasts longer than 24 hours.
+- A 429 waits for the minute reset only when VCOM sends a reset time in the future. Otherwise the server waits with an increasing delay and tries again.
+- The server measures the reset times against the `Date` header of the VCOM response. A wrong clock on your computer does not matter.
 
 ### Size limits
 
@@ -327,7 +329,7 @@ VCOM reports the remaining requests in the headers of every response. The server
 Two tools change data in VCOM:
 
 - `create_ticket` creates a ticket. It needs `systemKey` and `designation`. `createdAt` defaults to the current time. You can also set `description`, `summary`, `priority`, `status`, `assignee`, `cause`, `includeInReports` and `fieldService`.
-- `update_ticket` changes fields of an existing ticket. It needs `ticketId` and at least one field to change. Besides the fields above, it accepts `designation` and `rectifiedAt`.
+- `update_ticket` changes fields of an existing ticket. It needs `ticketId` (digits only) and at least one field to change. Besides the fields above, it accepts `designation` and `rectifiedAt`.
 
 They are off by default. This prevents an assistant, or a prompt hidden in API data, from changing tickets by mistake.
 
@@ -357,7 +359,9 @@ MCP clients can use the tool annotations of these tools to ask for your confirma
 | `Provide both from and to, or neither.` | `get_forecast` got only one of `from` and `to`. | Give both, or none for the next 48 hours. |
 | `Provide at least one field to update.` | `update_ticket` got only a `ticketId`. | Name at least one field to change. |
 | `Date must be a valid calendar date in YYYY-MM-DD or ISO 8601 format` | The date does not exist, for example `2025-02-30`. | Use a real date. |
-| `Only letters, digits, '.', '_' and '-' are allowed.` | A `systemKey`, `ticketId` or `deviceId` contains other characters. The value `.` or `..` is also rejected. | Use the exact ID from VCOM. |
+| `Only letters, digits, '.', '_' and '-' are allowed.` | A `systemKey`, `deviceId` or measurement abbreviation contains other characters, for example a comma or a slash. The value `.` or `..` is also rejected. | Use the exact ID from VCOM. List abbreviations with `get_abbreviations`. |
+| `Must be an ISO 8601 datetime such as 2026-01-01T00:00:00Z.` | A datetime-only parameter got a date without a time. | Add the time, for example `2026-01-01T00:00:00Z`. |
+| `ticketId must contain digits only.` | `update_ticket` got a `ticketId` with other characters. | Use the numeric ticket ID. |
 | `Response exceeded the size limit in <tool>. Please narrow the date range or request fewer measurement types.` | The response is larger than 20 MB. | Use a shorter date range or fewer measurement types. |
 | Output ends with `[Truncated: response exceeded 200000 characters. ...]` | The result is longer than 200,000 characters. | Use a shorter date range or fewer measurement types. |
 | `npx` not found, or the server fails to start | Node.js is not installed, is older than version 20, or the client does not find it. | Install Node.js 20 or newer. Run `node --version` in a new terminal. Restart the client. |

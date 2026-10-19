@@ -48,11 +48,14 @@ Every tool has a title and MCP annotations. Clients can use them to decide when 
 
 ## Input rules and output limits
 
-- **Dates**: `YYYY-MM-DD` or ISO 8601 (`YYYY-MM-DDTHH:mm:ss`, optional milliseconds, optional `Z` or `±HH:mm` offset). Values must be real calendar dates. `2025-02-30`, month 13, hour 24 and invalid offsets are rejected. The server sends the value unchanged to VCOM.
+- **Dates**: `YYYY-MM-DD` or ISO 8601 (`YYYY-MM-DDTHH:mm:ss`, optional milliseconds, optional `Z` or `±HH:mm` offset). Values must be real calendar dates. `2025-02-30`, month 13, hour 24 and invalid offsets are rejected. The server sends the value unchanged to VCOM. This applies to `startDate`/`endDate` of `get_measurements` and to `from`/`to` of `get_bulk_measurements`, `get_satellite_irradiance` and `get_virtual_meter_readings`.
+- **Datetimes**: The VCOM API types some parameters as `datetime` only. These are `from`/`to` of `get_forecast`, `createdFrom`, `createdTo`, `lastChangedFrom` and `lastChangedTo` of `get_tickets`, `createdAt` of `create_ticket` and `rectifiedAt` of `update_ticket`. They need the time part (`YYYY-MM-DDTHH:mm:ss`, optional milliseconds, optional `Z` or `±HH:mm` offset) and the same calendar checks as dates. A date-only value such as `2026-01-01` is rejected with `Must be an ISO 8601 datetime such as 2026-01-01T00:00:00Z.`
 - **Date-only values and UTC**: In range and span checks, a date-only value counts as 00:00:00 UTC of that day. A datetime without an offset also counts as UTC. To cover a whole month, set `to` to the first day of the next month. Example: `from=2026-01-01`, `to=2026-02-01` with `resolution=day` covers January and spans 31 days.
 - **Range rule**: Where a tool takes a start and an end (`startDate`/`endDate`, `from`/`to`, `createdFrom`/`createdTo`, `lastChangedFrom`/`lastChangedTo`), the start must not be after the end. Otherwise the tool returns `Invalid range: <start> must not be after <end>.` For optional ranges, the check applies only when both values are set.
 - **Span limits**: Tools with a resolution also limit the length of the range. See [Span limits](#span-limits).
-- **ID characters**: `systemKey`, `ticketId`, `deviceId` and the entries of `deviceIds` (1-100 characters) may contain only letters, digits, `.`, `_` and `-`. The values `.` and `..` are rejected. Measurement abbreviations are not affected.
+- **ID characters**: `systemKey`, `deviceId` and the entries of `deviceIds` (1-100 characters) may contain only letters, digits, `.`, `_` and `-`. The values `.` and `..` are rejected.
+- **Abbreviations**: The entries of `measurementType` and `abbreviations` (1-50 characters) follow the same ID rule. A comma, a slash or `..` is rejected, because the value becomes part of the request path.
+- **Ticket IDs**: `ticketId` of `update_ticket` (1-20 characters) must contain digits only. Otherwise: `ticketId must contain digits only.`
 - **Output cap**: Tool results and resource contents are capped at 200,000 characters. A longer result is cut at that length and ends with this note: `[Truncated: response exceeded 200000 characters. Narrow the date range or request fewer measurement types.]` The truncated JSON is no longer valid JSON. Narrow the range and call the tool again.
 - **Response size limit**: A response from the VCOM API larger than 20,000,000 bytes is rejected and is not retried. The tool returns `Response exceeded the size limit in <tool>. Please narrow the date range or request fewer measurement types.`
 - **Resource MIME type**: Resources are served as `application/json`. If the output cap truncates a resource, it is served as `text/plain`.
@@ -152,11 +155,11 @@ Get measurements of one system for a time range.
   - `systemKey` (string, required).
   - `startDate` (string, required): start date or datetime.
   - `endDate` (string, required): end date or datetime.
-  - `measurementType` (string[], required, 1-20 items of 1-50 characters): measurement abbreviations, for example `["E_Z_EVU"]`. Duplicates are removed.
+  - `measurementType` (string[], required, 1-20 items of 1-50 characters, ID rule): measurement abbreviations, for example `["E_Z_EVU"]`. Use `get_abbreviations` to list them. Duplicates are removed.
   - `resolution` (string, optional): `interval`, `fifteen-minutes`, `thirty-minutes`, `hour`, `day`, `month` or `year`. Default `interval`. See [Span limits](#span-limits).
 - **Returns**: `{ "measurements": [{ "timestamp", "type", "value", "systemKey" }] }`. `value` is a number, or `null` when VCOM reports a missing or non-numeric value. A type without data in the response produces no entries.
 - **Endpoint**: `GET /systems/{systemKey}/basics/abbreviations/{abbreviations}/measurements`
-- **API calls**: One call per 5 types, because the endpoint accepts at most 5 abbreviations. 12 types need 3 calls. The calls run through the shared throttle. If one call fails, the tool returns an error and no partial result.
+- **API calls**: One call per 5 types, because the endpoint accepts at most 5 abbreviations. 12 types need 3 calls. The calls run one after another through the shared throttle, in the order of the types. At the first failing call the tool returns an error, sends no further call and returns no partial result.
 
 ### `get_bulk_measurements`
 
@@ -167,7 +170,7 @@ Get bulk measurements of one system for a range of at most 24 hours, optionally 
   - `from` (string, required): start date or datetime.
   - `to` (string, required): end date or datetime, at most 24 hours after `from`.
   - `resolution` (string, optional): `interval`, `fifteen-minutes`, `thirty-minutes`, `hour` or `day`. Default `interval`.
-  - `abbreviations` (string[], optional, 1-20 items): return only these abbreviations.
+  - `abbreviations` (string[], optional, 1-20 items of 1-50 characters, ID rule): return only these abbreviations.
   - `deviceIds` (string[], optional, 1-50 items): return only these devices.
 - **Endpoint**: `GET /systems/{systemKey}/bulk/measurements`
 - **Notes**: The response is JSON. The `minute` resolution and the CSV format are not offered.
@@ -191,8 +194,8 @@ Get the power forecast of a system.
 
 - **Arguments**:
   - `systemKey` (string, required).
-  - `from` (string, optional): start date or datetime.
-  - `to` (string, optional): end date or datetime.
+  - `from` (string, optional): start datetime, for example `2026-01-01T00:00:00Z`. A date-only value is rejected.
+  - `to` (string, optional): end datetime. A date-only value is rejected.
   - `resolution` (string, optional): `fifteen-minutes`, `thirty-minutes` or `hour`. Default `fifteen-minutes`.
   - `category` (string, optional): `dayAhead`, `intraday` or `intradayOptimized`. Default is the contract category of the system. A category above the contract category returns HTTP 403.
 - **Rules**:
@@ -214,8 +217,8 @@ List VCOM tickets. All arguments are optional. Arrays match any of the given val
   - `priority` (string[]): `low`, `normal`, `high` or `urgent`.
   - `severity` (string[]): `normal`, `high` or `critical`.
   - `assignee` (string, 1-100 characters): username of the assignee.
-  - `createdFrom`, `createdTo` (string): range for `createdAt`.
-  - `lastChangedFrom`, `lastChangedTo` (string): range for `lastChangedAt`.
+  - `createdFrom`, `createdTo` (string, datetime): range for `createdAt`. A date-only value is rejected.
+  - `lastChangedFrom`, `lastChangedTo` (string, datetime): range for `lastChangedAt`. A date-only value is rejected.
 - **Returns**: The VCOM ticket objects with the fields `id`, `systemKey`, `designation`, `description`, `summary`, `createdAt`, `lastChangedAt`, `rectifiedAt`, `status`, `priority`, `fieldService` and `severity`.
 - **Endpoint**: `GET /tickets`
 
@@ -226,7 +229,7 @@ Create a ticket. **Opt-in write tool.** It is not idempotent. The request is not
 - **Arguments**:
   - `systemKey` (string, required).
   - `designation` (string, required, 1-255 characters): title of the ticket.
-  - `createdAt` (string, optional): creation date. Default is the current time.
+  - `createdAt` (string, optional, datetime): creation time, for example `2026-01-01T00:00:00Z`. A date-only value is rejected. Default is the current time.
   - `description` (string, optional, up to 5000 characters).
   - `summary` (string, optional, up to 5000 characters).
   - `priority` (string, optional): `low`, `normal`, `high` or `urgent`.
@@ -243,9 +246,9 @@ Create a ticket. **Opt-in write tool.** It is not idempotent. The request is not
 Update fields of an existing ticket. **Opt-in write tool.** Only the fields you give are changed. The annotations mark it as destructive (it overwrites fields) and idempotent.
 
 - **Arguments**:
-  - `ticketId` (string, required, 1-100 characters).
+  - `ticketId` (string, required, 1-20 characters, digits only).
   - `designation` (string, optional, 1-255 characters).
-  - `rectifiedAt` (string, optional): date the problem was rectified.
+  - `rectifiedAt` (string, optional, datetime): time the problem was rectified. A date-only value is rejected.
   - `description`, `summary`, `priority`, `status`, `assignee`, `cause`, `includeInReports`, `fieldService`: as in `create_ticket`.
 - **Rule**: Give at least one field besides `ticketId`. Otherwise: `Provide at least one field to update.`
 - **Returns**: `{ "ticketId": "<id>", "updated": true }`
@@ -282,9 +285,13 @@ VCOM limits requests per minute and per day, depending on the API plan. Every re
 | API 100 000 (Premium) | 270 | 100,000 | 250 |
 | API 150 000 (Contact Sales) | 360 | 150,000 | 200 |
 
-**Minute window.** When a response reports `X-RateLimit-Remaining-Minute: 0`, no request starts before `X-RateLimit-Reset-Minute`. Requests that are already queued wait too. The wait is capped at 65 seconds. A 429 response is treated the same way.
+**Minute window.** When a response reports `X-RateLimit-Remaining-Minute: 0`, no request starts before `X-RateLimit-Reset-Minute`. Requests that are already queued wait too. The wait is capped at 65 seconds. A 429 response is treated the same way, but the server waits for the minute reset only when `X-RateLimit-Reset-Minute` is present and in the future. Otherwise the normal backoff applies (see the retry policy below).
+
+**Clock skew.** The wait for the minute and the day reset is measured against the `Date` header of the response: the server adds `reset - Date` to its own clock. If the response has no usable `Date` header, the server uses its own clock.
 
 **Daily quota.** When a 429 response reports `X-RateLimit-Remaining-Day: 0`, the request fails at once and is not retried. The tool returns `Error in <tool>: Daily API quota exhausted in <tool>. It resets at <time>.` The time is the value of `X-RateLimit-Reset-Day`. If the header is missing, the text is `It resets at the start of the next quota day.`
+
+**Quota block.** After such a 429, or after any response with `X-RateLimit-Remaining-Day: 0`, the server remembers the quota as used up until `X-RateLimit-Reset-Day`. If that header is missing or unreadable, it blocks for 60 seconds. The block never lasts longer than 24 hours. While the block lasts, every tool call that needs the VCOM API fails at once with the same quota error and sends no request. Calls that the cache can answer still work.
 
 **Retry policy.** Each request is tried up to 3 times in total.
 
@@ -295,7 +302,7 @@ VCOM limits requests per minute and per day, depending on the API plan. Every re
 
 The wait before a retry is `1000 ms * 2^(attempt-1)` with plus or minus 25% jitter, at most 30 seconds. After a 429 with rate-limit headers, the retry waits for the minute reset instead. A response over the size limit is never retried.
 
-**Login.** The server logs in with the OAuth client documented by meteocontrol and keeps the access token. It renews the token with the refresh token before it expires (60 seconds margin). If a request gets a 401, the server fetches a new token and repeats the request once. After an `Invalid MeteoControl username or password.` error, the server does not try to log in again for 60 seconds. Login requests are not paced by the queue.
+**Login.** The server logs in with the OAuth client documented by meteocontrol and keeps the access token. It renews the token with the refresh token before it expires (60 seconds margin). If a request gets a 401, the server fetches a new token (with the refresh token if it has one, otherwise with the password) and repeats the request once. If VCOM rejects the password login with HTTP 400 (`invalid_grant`) or 401, the server reports `Invalid MeteoControl username or password.` After this error, the server does not try to log in again for 60 seconds. Login requests are not paced by the queue.
 
 ## Cache
 
