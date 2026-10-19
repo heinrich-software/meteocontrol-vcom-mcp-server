@@ -108,6 +108,24 @@ describe("MCP server", () => {
       properties: { severity: { description?: string } };
     };
     expect(alarmSchema.properties.severity.description).toBeTruthy();
+    const ticketList = byName.get("get_tickets")?.description ?? "";
+    expect(ticketList).not.toContain("severity, assignee");
+    expect(ticketList).toContain("Use get_ticket for assignee, cause, comments and outage.");
+    expect(byName.get("get_measurements")?.description).toContain(
+      "every 5 IDs cost one API request"
+    );
+  });
+
+  test("tool descriptions and instructions only reference registered tools", async () => {
+    const client = await setup({}, { enableWriteTools: true });
+    const { tools } = await client.listTools();
+    const names = new Set(tools.map((t) => t.name));
+    const texts = [SERVER_INSTRUCTIONS, ...tools.map((t) => `${t.name}: ${t.description ?? ""}`)];
+    for (const text of texts) {
+      for (const token of text.match(/\b(?:get_[a-z_]+|create_ticket|update_ticket)\b/g) ?? []) {
+        expect({ token, known: names.has(token) }).toEqual({ token, known: true });
+      }
+    }
   });
 
   test("status device span error carries a fix hint", async () => {
@@ -1081,7 +1099,7 @@ describe("MCP server", () => {
       });
       expect(result.isError).toBe(true);
       expect(JSON.stringify(result.content)).toContain(
-        "Forecasts are limited to 96 hours into the future."
+        "Forecasts are limited to 96 hours into the future. Choose an end time within 96 hours from now."
       );
       expect(getForecast).not.toHaveBeenCalled();
     });

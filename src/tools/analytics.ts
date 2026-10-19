@@ -91,7 +91,14 @@ export function registerAnalyticsTools(
       const invalidRange = rangeError("from", "to", from, to);
       if (invalidRange) return invalidRange;
       const effectiveResolution = resolution ?? "day";
-      const tooLong = spanErrorResult(from, to, MAX_SPAN[effectiveResolution], effectiveResolution);
+      // month is the coarsest resolution this tool offers
+      const tooLong = spanErrorResult(
+        from,
+        to,
+        MAX_SPAN[effectiveResolution],
+        effectiveResolution,
+        effectiveResolution !== "month"
+      );
       if (tooLong) return tooLong;
 
       const params = { systemKey, from, to, deviceIds, resolution };

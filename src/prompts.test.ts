@@ -24,6 +24,8 @@ async function promptText(client: Client, name: string, args: Record<string, str
 describe("SERVER_INSTRUCTIONS", () => {
   test("stays within 1500 characters and covers the key rules", () => {
     expect(SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(1500);
+    expect(SERVER_INSTRUCTIONS).toMatch(/minute[^.]*device tools/i);
+    expect(SERVER_INSTRUCTIONS).toMatch(/cannot be coarsened|only be split/i);
     for (const needle of [
       "get_systems",
       "systemKey",
@@ -69,7 +71,9 @@ describe("MCP prompts", () => {
       "get_current_time",
       "get_measurements",
       "E_Z_EVU",
-      "get_simulation"
+      "get_simulation",
+      'resolution "day"',
+      "unit"
     ]) {
       expect(text).toContain(needle);
     }
@@ -90,7 +94,9 @@ describe("MCP prompts", () => {
       "VFG",
       "get_kpi_targets",
       "get_tickets",
-      "createdFrom"
+      "createdFrom",
+      'resolution "day"',
+      "unit"
     ]) {
       expect(text).toContain(needle);
     }
@@ -133,7 +139,10 @@ describe("MCP prompts", () => {
       "ticketIds",
       "get_devices",
       "inverters",
-      "get_device_measurements"
+      "get_device_measurements",
+      "systemKey",
+      "fifteen-minutes",
+      "hour or day"
     ]) {
       expect(text).toContain(needle);
     }

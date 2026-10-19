@@ -240,14 +240,14 @@ describe("forecast validation", () => {
   test("future limit allows now + 96 h and rejects one second more", () => {
     expect(forecastWindowError(at(now), at(now + 96 * HOUR), now)).toBeNull();
     expect(forecastWindowError(at(now), at(now + 96 * HOUR + 1000), now)).toBe(
-      "Forecasts are limited to 96 hours into the future."
+      "Forecasts are limited to 96 hours into the future. Choose an end time within 96 hours from now."
     );
   });
 
   test("does nothing without from and to, and defaults now to Date.now()", () => {
     expect(forecastWindowError(undefined, undefined, now)).toBeNull();
     expect(forecastWindowError(at(Date.now()), at(Date.now() + 200 * HOUR))).toBe(
-      "Forecasts are limited to 96 hours into the future."
+      "Forecasts are limited to 96 hours into the future. Choose an end time within 96 hours from now."
     );
   });
 });
@@ -283,6 +283,12 @@ describe("device and analytics schemas", () => {
     const from = "2026-01-01T00:00:00Z";
     expect(spanError(from, "2026-01-02T00:00:01Z", BULK_MAX_SPAN, "interval")).toBe(
       'Invalid range: the maximum span for resolution "interval" is 24 hours. Split the range.'
+    );
+  });
+
+  test("canCoarsen false drops the coarser-resolution hint", () => {
+    expect(spanError("2026-01-01", "2028-01-01", MAX_SPAN.month, "month", false)).toBe(
+      'Invalid range: the maximum span for resolution "month" is 1 year. Split the range.'
     );
   });
 

@@ -77,7 +77,7 @@ export function registerMeasurementTools(
     {
       title: "Get measurements",
       description:
-        'Get measurements of a system for a time range as a flat list of timestamp, type and value points; values may be null when VCOM reports no numeric value. Get systemKey from get_systems and the IDs from get_abbreviations (same source). Max 20 IDs; max span depends on resolution (see resolution). With source "calculations" it returns PR (performance ratio, %), VFG (availability) and E_N (normalized production), only in day, month or year resolution.',
+        'Get measurements of a system for a time range as a flat list of timestamp, type and value points; values may be null when VCOM reports no numeric value. Get systemKey from get_systems and the IDs from get_abbreviations (same source). Max 20 IDs, and every 5 IDs cost one API request; max span depends on resolution (see resolution). With source "calculations" it returns PR (performance ratio, %), VFG (availability) and E_N (normalized production), only in day, month or year resolution.',
       inputSchema: {
         systemKey: systemKeySchema,
         startDate: dateSchema.describe("Start date in YYYY-MM-DD or ISO 8601 format."),

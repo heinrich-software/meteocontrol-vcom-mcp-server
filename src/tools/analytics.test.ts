@@ -169,6 +169,10 @@ describe("analytics tools", () => {
       });
       expect(result.isError).toBe(true);
       expect(textOf(result)).toContain(`is ${label}`);
+      expect(textOf(result)).toContain(
+        resolution === "month" ? "Split the range." : "use a coarser resolution"
+      );
+      if (resolution === "month") expect(textOf(result)).not.toContain("coarser");
       expect(getInverterPr).not.toHaveBeenCalled();
     });
 

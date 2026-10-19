@@ -241,20 +241,23 @@ export const STATUS_MAX_SPAN: SpanLimit = { ms: DAY_MS, label: "24 hours", split
 
 /**
  * Returns an error message if the from/to span exceeds `limit`, otherwise null.
+ * Set `canCoarsen` to false when the tool offers no coarser resolution to suggest.
  * Offset-less datetimes are interpreted as UTC.
  */
 export function spanError(
   from: string,
   to: string,
   limit: SpanLimit | null,
-  resolution: string
+  resolution: string,
+  canCoarsen = true
 ): string | null {
   if (limit === null) return null;
   const span = Date.parse(normalizeDate(to)) - Date.parse(normalizeDate(from));
   if (span <= limit.ms) return null;
-  const hint = limit.splitOnly
-    ? "Split the range."
-    : "Split the range or use a coarser resolution.";
+  const hint =
+    limit.splitOnly || !canCoarsen
+      ? "Split the range."
+      : "Split the range or use a coarser resolution.";
   return `Invalid range: the maximum span for resolution "${resolution}" is ${limit.label}. ${hint}`;
 }
 
@@ -281,7 +284,7 @@ export function forecastWindowError(
     return `Invalid range: the maximum span for forecasts is ${FORECAST_MAX_SPAN.label}. Split the range.`;
   }
   if (Date.parse(normalizeDate(to)) > now + FORECAST_MAX_FUTURE_MS) {
-    return "Forecasts are limited to 96 hours into the future.";
+    return "Forecasts are limited to 96 hours into the future. Choose an end time within 96 hours from now.";
   }
   return null;
 }

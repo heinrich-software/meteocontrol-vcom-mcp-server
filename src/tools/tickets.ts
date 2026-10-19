@@ -64,7 +64,7 @@ export function registerTicketTools(
     {
       title: "List tickets",
       description:
-        "List VCOM tickets with status, priority, severity, assignee and timestamps. systemKey values come from get_systems; ticket IDs from this list feed get_ticket and get_alarms. All filters are optional; arrays match any given value, and status also accepts custom statuses.",
+        "List VCOM tickets with id, systemKey, designation, status, priority, severity and timestamps. Use get_ticket for assignee, cause, comments and outage. systemKey values come from get_systems; ticket IDs from this list feed get_ticket and get_alarms. All filters are optional; arrays match any given value, and status also accepts custom statuses.",
       inputSchema: {
         systemKey: systemKeySchema.optional(),
         status: z.array(ticketFilterStatusSchema).optional(),

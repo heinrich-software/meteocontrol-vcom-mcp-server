@@ -20,9 +20,10 @@ export function spanErrorResult(
   from: string,
   to: string,
   limit: Parameters<typeof spanError>[2],
-  resolution: string
+  resolution: string,
+  canCoarsen = true
 ): ToolErrorResult | null {
-  const message = spanError(from, to, limit, resolution);
+  const message = spanError(from, to, limit, resolution, canCoarsen);
   return message ? errorResult(message) : null;
 }
 
