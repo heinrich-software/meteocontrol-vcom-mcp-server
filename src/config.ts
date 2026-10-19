@@ -8,6 +8,7 @@ export interface AppConfig {
   enableAudit: boolean;
   enableWriteTools: boolean;
   missing: string[];
+  warnings: string[];
 }
 
 const LOG_LEVELS: readonly LogLevel[] = ["debug", "info", "warn", "error"];
@@ -18,6 +19,21 @@ function nonEmpty(value: string | undefined): string | undefined {
 
 function parseLogLevel(value: string | undefined): LogLevel {
   return LOG_LEVELS.find((level) => level === value) ?? "info";
+}
+
+function collectWarnings(env: NodeJS.ProcessEnv): string[] {
+  const warnings: string[] = [];
+  const logLevel = nonEmpty(env.LOG_LEVEL);
+  if (logLevel !== undefined && !LOG_LEVELS.some((level) => level === logLevel)) {
+    warnings.push(`LOG_LEVEL is not one of ${LOG_LEVELS.join(", ")}. Falling back to "info".`);
+  }
+  const writeTools = nonEmpty(env.METEOCONTROL_ENABLE_WRITE_TOOLS);
+  if (writeTools !== undefined && writeTools !== "true" && writeTools !== "false") {
+    warnings.push(
+      'METEOCONTROL_ENABLE_WRITE_TOOLS must be exactly "true" or "false". Write tools stay disabled.'
+    );
+  }
+  return warnings;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
@@ -37,6 +53,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     logLevel: parseLogLevel(env.LOG_LEVEL),
     enableAudit: env.ENABLE_AUDIT_LOG !== "false",
     enableWriteTools: env.METEOCONTROL_ENABLE_WRITE_TOOLS === "true",
-    missing
+    missing,
+    warnings: collectWarnings(env)
   };
 }

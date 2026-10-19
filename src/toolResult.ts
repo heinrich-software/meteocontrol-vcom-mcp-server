@@ -19,3 +19,13 @@ export function capText(text: string): string {
 export function jsonResult(data: unknown): { content: [{ type: "text"; text: string }] } {
   return { content: [{ type: "text", text: capText(JSON.stringify(data, null, 2) ?? "null") }] };
 }
+
+/**
+ * Serializes data for an MCP resource. Truncated content is no longer valid JSON,
+ * so it is served as text/plain.
+ */
+export function resourceContent(data: unknown): { text: string; mimeType: string } {
+  const json = JSON.stringify(data, null, 2) ?? "null";
+  const text = capText(json);
+  return { text, mimeType: text === json ? "application/json" : "text/plain" };
+}

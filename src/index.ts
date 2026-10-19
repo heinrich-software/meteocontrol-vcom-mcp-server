@@ -21,6 +21,10 @@ const logger = new Logger({
   enableAudit: config.enableAudit
 });
 
+for (const warning of config.warnings) {
+  logger.warn(warning, "startup");
+}
+
 if (config.missing.length > 0) {
   logger.warn(
     `Missing required environment variables: ${config.missing.join(", ")}. Server will start but tools will report this error.`,

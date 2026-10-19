@@ -35,7 +35,9 @@ Every tool is registered with a human-readable title and MCP annotations. Client
 - **Dates**: `YYYY-MM-DD` or ISO 8601 (`YYYY-MM-DDTHH:mm:ss`, optional milliseconds, optional `Z` or `±HH:mm` offset). Values must be real calendar dates. `2025-02-30`, month 13, hour 24, and invalid offsets are rejected.
 - **Range rule**: where a tool takes a start and an end (`startDate`/`endDate`, `from`/`to`), the start must not be after the end. Otherwise the tool returns an error: `Invalid range: <start> must not be after <end>.` Datetimes without an offset are treated as UTC for this check. For `get_virtual_meter_readings`, the check applies only when both `from` and `to` are set.
 - **Output cap**: Tool results and resource contents are capped at 200,000 characters. A longer result is cut at that length and ends with this note: `[Truncated: response exceeded 200000 characters. Narrow the date range or request fewer measurement types.]` The truncated JSON is no longer valid JSON. Narrow the range and call the tool again.
-- **Response size limit**: A response from the VCOM API larger than 20,000,000 bytes is rejected (client option `maxResponseBytes`).
+- **Response size limit**: A response from the VCOM API larger than 20,000,000 bytes is rejected (client option `maxResponseBytes`) and is not retried. The tool returns an error: `Response exceeded the size limit in <tool>. Please narrow the date range or request fewer measurement types.`
+- **ID characters**: `systemKey`, `ticketId` and `deviceId` (1-100 characters) may contain only letters, digits, `.`, `_` and `-`. The values `.` and `..` are rejected. Measurement type IDs are not affected.
+- **Resource MIME type**: Resources are served as `application/json`. If the 200,000 character cap truncates a resource, it is served as `text/plain`.
 
 ## 🛠️ MCP Tools
 
@@ -191,5 +193,5 @@ Client options of `VcomClient` (programmatic use, not environment variables):
 | `timeout` | 30000 | Request timeout (ms). Also applies to the login request. |
 | `maxRetries` | 3 | Max attempts per request, including the first one. |
 | `retryBaseDelay` | 1000 | Base delay for exponential backoff (ms). |
-| `retryStatusCodes` | `[429, 500, 502, 503, 504]` | Status codes retried for `GET` and `PATCH`. |
+| `retryStatusCodes` | `[429, 500, 502, 503, 504]` | Status codes retried for `GET` and `PATCH`. `POST` is retried on 429 regardless of this list, because a 429 means the request was not processed. |
 | `maxResponseBytes` | 20000000 | Maximum response size (bytes). |
