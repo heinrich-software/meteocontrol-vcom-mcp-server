@@ -5,6 +5,7 @@ import { VERSION } from "./version";
 import { createToolContext } from "./tools/shared";
 import { registerSystemTools } from "./tools/systems";
 import { registerMeasurementTools } from "./tools/measurements";
+import { registerDeviceTools } from "./tools/devices";
 import { registerTicketTools } from "./tools/tickets";
 import { registerUtilityTools } from "./tools/utility";
 import { registerResources } from "./tools/resources";
@@ -33,6 +34,7 @@ export function createServer(
 
   registerSystemTools(server, ctx, options);
   registerMeasurementTools(server, ctx, options);
+  registerDeviceTools(server, ctx, options);
   registerTicketTools(server, ctx, options);
   registerUtilityTools(server, ctx, options);
   registerResources(server, ctx);

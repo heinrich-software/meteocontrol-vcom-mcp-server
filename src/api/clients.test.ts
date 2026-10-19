@@ -1,4 +1,5 @@
 import { CACHE_TTL_MS } from "./cacheTtl";
+import { DevicesClient } from "./DevicesClient";
 import { HttpSession } from "./HttpSession";
 import { MeasurementsClient } from "./MeasurementsClient";
 import { SystemsClient } from "./SystemsClient";
@@ -400,5 +401,149 @@ describe("MeasurementsClient", () => {
 
     expect(get).toHaveBeenCalledWith(path, params, CACHE_OPTIONS[method] ?? {});
     expect(result).toEqual({ result: method });
+  });
+});
+
+describe("DevicesClient", () => {
+  const range = { from: "2026-01-01T00:00:00+00:00", to: "2026-01-01T06:00:00+00:00" };
+
+  it.each([
+    ["inverters", "/systems/SYS1/inverters"],
+    ["statuses", "/systems/SYS1/statuses"],
+    ["power-plant-controllers", "/systems/SYS1/power-plant-controllers"]
+  ] as const)("getDevices lists %s with the devices cache TTL", async (type, path) => {
+    const { get, session } = createSession([{ id: "1" }]);
+
+    const result = await new DevicesClient(session).getDevices("SYS1", type);
+
+    expect(get).toHaveBeenCalledWith(path, {}, { cacheTtlMs: CACHE_TTL_MS.devices });
+    expect(result).toEqual([{ id: "1" }]);
+  });
+
+  it("getDevice encodes the device id and caches with the devices TTL", async () => {
+    const { get, session } = createSession({ id: "Id12345.1" });
+
+    const result = await new DevicesClient(session).getDevice("SYS1", "inverters", "Id12345.1");
+
+    expect(get).toHaveBeenCalledWith(
+      "/systems/SYS1/inverters/Id12345.1",
+      {},
+      { cacheTtlMs: CACHE_TTL_MS.devices }
+    );
+    expect(result).toEqual({ id: "Id12345.1" });
+  });
+
+  it("getDevice encodes special characters in system key and device id", async () => {
+    const { get, session } = createSession({});
+
+    await new DevicesClient(session).getDevice("A B", "statuses", "a/1");
+
+    expect(get).toHaveBeenCalledWith(
+      "/systems/A%20B/statuses/a%2F1",
+      {},
+      { cacheTtlMs: CACHE_TTL_MS.devices }
+    );
+  });
+
+  it("getDeviceAbbreviations uses the abbreviations cache TTL", async () => {
+    const { get, session } = createSession(["P_AC"]);
+
+    const result = await new DevicesClient(session).getDeviceAbbreviations(
+      "SYS1",
+      "inverters",
+      "Id12345.1"
+    );
+
+    expect(get).toHaveBeenCalledWith(
+      "/systems/SYS1/inverters/Id12345.1/abbreviations",
+      {},
+      { cacheTtlMs: CACHE_TTL_MS.deviceAbbreviations }
+    );
+    expect(result).toEqual(["P_AC"]);
+  });
+
+  it("getDeviceMeasurements joins device ids and abbreviations", async () => {
+    const { get, session } = createSession({ data: {} });
+
+    const result = await new DevicesClient(session).getDeviceMeasurements({
+      systemKey: "SYS1",
+      type: "inverters",
+      deviceIds: ["Id12345.1", "Id12345.2"],
+      abbreviations: ["P_AC", "E_INT"],
+      ...range,
+      resolution: "hour"
+    });
+
+    expect(get).toHaveBeenCalledWith(
+      "/systems/SYS1/inverters/Id12345.1,Id12345.2/abbreviations/P_AC,E_INT/measurements",
+      { ...range, resolution: "hour" },
+      {}
+    );
+    expect(result).toEqual({ data: {} });
+  });
+
+  it("getDeviceMeasurements for statuses sends no resolution", async () => {
+    const { get, session } = createSession({});
+
+    await new DevicesClient(session).getDeviceMeasurements({
+      systemKey: "SYS1",
+      type: "statuses",
+      deviceIds: ["10001"],
+      abbreviations: ["STATE"],
+      ...range
+    });
+
+    expect(get).toHaveBeenCalledWith(
+      "/systems/SYS1/statuses/10001/abbreviations/STATE/measurements",
+      { ...range, resolution: undefined },
+      {}
+    );
+  });
+
+  it("getDeviceBulkMeasurements joins the optional filters", async () => {
+    const { get, session } = createSession({ t: {} });
+
+    const result = await new DevicesClient(session).getDeviceBulkMeasurements({
+      systemKey: "SYS1",
+      type: "sensors",
+      ...range,
+      resolution: "minute",
+      deviceIds: ["S1", "S2"],
+      abbreviations: ["G_M0", "T_U"]
+    });
+
+    expect(get).toHaveBeenCalledWith(
+      "/systems/SYS1/sensors/bulk/measurements",
+      { ...range, resolution: "minute", deviceIds: "S1,S2", abbreviations: "G_M0,T_U" },
+      {}
+    );
+    expect(result).toEqual({ t: {} });
+  });
+
+  it("getDeviceBulkMeasurements omits unset filters", async () => {
+    const { get, session } = createSession({});
+
+    await new DevicesClient(session).getDeviceBulkMeasurements({
+      systemKey: "SYS1",
+      type: "statuses",
+      ...range
+    });
+
+    const params = get.mock.calls[0][1] as Record<string, unknown>;
+    expect(params).toEqual(range);
+    expect(Object.values(params)).not.toContain(undefined);
+  });
+
+  it("forwards the abort signal", async () => {
+    const { get, session } = createSession({});
+    const signal = new AbortController().signal;
+
+    await new DevicesClient(session).getDevices("SYS1", "meters", { signal });
+
+    expect(get).toHaveBeenCalledWith(
+      "/systems/SYS1/meters",
+      {},
+      { cacheTtlMs: CACHE_TTL_MS.devices, signal }
+    );
   });
 });

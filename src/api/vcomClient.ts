@@ -1,6 +1,7 @@
 import { HttpSession } from "./HttpSession";
 import { SystemsClient } from "./SystemsClient";
 import { MeasurementsClient } from "./MeasurementsClient";
+import { DevicesClient } from "./DevicesClient";
 import { TicketsClient } from "./TicketsClient";
 import { VcomClientConfig } from "./types";
 
@@ -14,6 +15,7 @@ export class VcomClient {
   private systems: SystemsClient;
   private measurements: MeasurementsClient;
   private tickets: TicketsClient;
+  private devices: DevicesClient;
 
   // Systems
   public getSystems;
@@ -28,6 +30,13 @@ export class VcomClient {
   public getSatelliteIrradiance;
   public getForecast;
 
+  // Devices
+  public getDevices;
+  public getDevice;
+  public getDeviceAbbreviations;
+  public getDeviceMeasurements;
+  public getDeviceBulkMeasurements;
+
   // Tickets & Virtual Meters
   public getTickets;
   public createTicket;
@@ -40,6 +49,7 @@ export class VcomClient {
     this.systems = new SystemsClient(session);
     this.measurements = new MeasurementsClient(session);
     this.tickets = new TicketsClient(session);
+    this.devices = new DevicesClient(session);
 
     // Systems
     this.getSystems = this.systems.getSystems.bind(this.systems);
@@ -53,6 +63,13 @@ export class VcomClient {
     this.getBasicsAbbreviations = this.measurements.getBasicsAbbreviations.bind(this.measurements);
     this.getSatelliteIrradiance = this.measurements.getSatelliteIrradiance.bind(this.measurements);
     this.getForecast = this.measurements.getForecast.bind(this.measurements);
+
+    // Devices
+    this.getDevices = this.devices.getDevices.bind(this.devices);
+    this.getDevice = this.devices.getDevice.bind(this.devices);
+    this.getDeviceAbbreviations = this.devices.getDeviceAbbreviations.bind(this.devices);
+    this.getDeviceMeasurements = this.devices.getDeviceMeasurements.bind(this.devices);
+    this.getDeviceBulkMeasurements = this.devices.getDeviceBulkMeasurements.bind(this.devices);
 
     // Tickets & Virtual Meters
     this.getTickets = this.tickets.getTickets.bind(this.tickets);
