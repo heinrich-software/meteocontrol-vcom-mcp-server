@@ -20,7 +20,6 @@ describe("SystemsClient", () => {
   it.each([
     ["getSystems", [], "/systems", {}],
     ["getSystemDetails", [{ systemKey: "A B" }], "/systems/A%20B", {}],
-    ["getSystemObject", ["A/B"], "/systems/A%2FB", {}],
     ["getTechnicalData", ["ABC12"], "/systems/ABC12/technical-data", {}],
     ["getLastDataInput", ["ABC12"], "/systems/ABC12/technical-data/last-data-input", {}]
   ] as const)("%s requests the expected path", async (method, args, path, params) => {
@@ -115,15 +114,6 @@ describe("TicketsClient tickets", () => {
 });
 
 describe("TicketsClient virtual meters", () => {
-  it("getVirtualMeter encodes system key and device id", async () => {
-    const { get, session } = createSession({ id: "d1" });
-
-    const result = await new TicketsClient(session).getVirtualMeter("SYS 1", "d/1");
-
-    expect(get).toHaveBeenCalledWith("/systems/SYS%201/virtual-meters/d%2F1", {}, {});
-    expect(result).toEqual({ id: "d1" });
-  });
-
   it("getVirtualMeterReadings passes range and type", async () => {
     const { get, session } = createSession([{ value: 1 }]);
 
@@ -150,26 +140,6 @@ describe("TicketsClient virtual meters", () => {
 
 describe("MeasurementsClient", () => {
   const range = { from: "2026-01-01T00:00:00+00:00", to: "2026-01-02T00:00:00+00:00" };
-
-  it("getAbbreviationMeasurements joins encoded ids", async () => {
-    const { get, session } = createSession({ data: [] });
-
-    const result = await new MeasurementsClient(session).getAbbreviationMeasurements({
-      abbreviationIds: ["E_Z_EVU", "G M"],
-      ...range,
-      resolution: "day"
-    });
-
-    expect(get).toHaveBeenCalledWith(
-      "/systems/abbreviations/E_Z_EVU,G%20M/measurements",
-      {
-        ...range,
-        resolution: "day"
-      },
-      {}
-    );
-    expect(result).toEqual({ data: [] });
-  });
 
   describe("getMeasurements", () => {
     function sessionFor(payloads: (types: string[]) => unknown) {
@@ -323,74 +293,11 @@ describe("MeasurementsClient", () => {
 
   it.each([
     ["getBasicsAbbreviations", ["S1"], "/systems/S1/basics/abbreviations", {}],
-    ["getBasicsAbbreviationInfo", ["S1", "A/1"], "/systems/S1/basics/abbreviations/A%2F1", {}],
-    [
-      "getBasicsAbbreviationMeasurements",
-      [{ systemKey: "S1", abbreviationId: "A1", ...range, resolution: "day", includeInterval: 1 }],
-      "/systems/S1/basics/abbreviations/A1/measurements",
-      { ...range, resolution: "day", includeInterval: 1 }
-    ],
-    [
-      "getBasicsBulkMeasurements",
-      [{ systemKey: "S1", ...range, format: "csv", abbreviations: "A1,A2", precision: 2 }],
-      "/systems/S1/basics/bulk/measurements",
-      {
-        ...range,
-        format: "csv",
-        abbreviations: "A1,A2",
-        includeInterval: undefined,
-        delimiter: undefined,
-        lineBreak: undefined,
-        decimalPoint: undefined,
-        emptyPlaceholder: undefined,
-        precision: 2
-      }
-    ],
-    ["getCalculationsAbbreviations", ["S1"], "/systems/S1/calculations/abbreviations", {}],
-    [
-      "getCalculationsAbbreviationInfo",
-      ["S1", "A1"],
-      "/systems/S1/calculations/abbreviations/A1",
-      {}
-    ],
-    [
-      "getCalculationsAbbreviationMeasurements",
-      [{ systemKey: "S1", abbreviationId: "A1", ...range, resolution: "month" }],
-      "/systems/S1/calculations/abbreviations/A1/measurements",
-      { ...range, resolution: "month" }
-    ],
-    [
-      "getCalculationsBulkMeasurements",
-      [{ systemKey: "S1", ...range, format: "json", decimalPoint: "," }],
-      "/systems/S1/calculations/bulk/measurements",
-      {
-        ...range,
-        format: "json",
-        abbreviations: undefined,
-        delimiter: undefined,
-        lineBreak: undefined,
-        decimalPoint: ",",
-        emptyPlaceholder: undefined,
-        precision: undefined
-      }
-    ],
-    [
-      "getCalculationsSimulation",
-      [{ systemKey: "S1", ...range, resolution: "day", considerPowerControl: true }],
-      "/systems/S1/calculations/simulation",
-      { ...range, resolution: "day", considerPowerControl: true }
-    ],
     [
       "getSatelliteIrradiance",
       [{ systemKey: "S1", ...range, resolution: "day" }],
       "/systems/S1/satellite/irradiance",
       { ...range, resolution: "day" }
-    ],
-    [
-      "getForecastYieldSpecificEnergy",
-      [{ systemKey: "S1", ...range }],
-      "/systems/S1/forecasts/yield/specific-energy",
-      range
     ],
     [
       "getForecast",

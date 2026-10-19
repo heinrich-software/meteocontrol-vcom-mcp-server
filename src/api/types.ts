@@ -33,17 +33,3 @@ export interface MeasurementPoint {
   value: number | null;
   systemKey: string;
 }
-
-export interface System {
-  key: string;
-  name: string;
-  [key: string]: unknown;
-}
-
-export interface Ticket {
-  id: string;
-  systemKey: string;
-  title: string;
-  status: string;
-  [key: string]: unknown;
-}

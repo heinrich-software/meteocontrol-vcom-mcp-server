@@ -16,11 +16,6 @@ export class SystemsClient extends BaseClient {
     return response.data;
   }
 
-  async getSystemObject(systemKey: string) {
-    const response = await this._get(`/systems/${this.encode(systemKey)}`);
-    return response.data;
-  }
-
   async getTechnicalData(systemKey: string) {
     const response = await this._get(
       `/systems/${this.encode(systemKey)}/technical-data`,

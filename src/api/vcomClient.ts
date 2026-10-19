@@ -18,25 +18,14 @@ export class VcomClient {
   // Systems
   public getSystems;
   public getSystemDetails;
-  public getSystemObject;
   public getTechnicalData;
   public getLastDataInput;
 
   // Measurements
-  public getAbbreviationMeasurements;
   public getMeasurements;
   public getBulkMeasurements;
   public getBasicsAbbreviations;
-  public getBasicsAbbreviationInfo;
-  public getBasicsAbbreviationMeasurements;
-  public getBasicsBulkMeasurements;
-  public getCalculationsAbbreviations;
-  public getCalculationsAbbreviationInfo;
-  public getCalculationsAbbreviationMeasurements;
-  public getCalculationsBulkMeasurements;
-  public getCalculationsSimulation;
   public getSatelliteIrradiance;
-  public getForecastYieldSpecificEnergy;
   public getForecast;
 
   // Tickets & Virtual Meters
@@ -44,7 +33,6 @@ export class VcomClient {
   public createTicket;
   public updateTicket;
   public getVirtualMeters;
-  public getVirtualMeter;
   public getVirtualMeterReadings;
 
   constructor(apiKey: string, config: VcomClientConfig = {}) {
@@ -56,43 +44,14 @@ export class VcomClient {
     // Systems
     this.getSystems = this.systems.getSystems.bind(this.systems);
     this.getSystemDetails = this.systems.getSystemDetails.bind(this.systems);
-    this.getSystemObject = this.systems.getSystemObject.bind(this.systems);
     this.getTechnicalData = this.systems.getTechnicalData.bind(this.systems);
     this.getLastDataInput = this.systems.getLastDataInput.bind(this.systems);
 
     // Measurements
-    this.getAbbreviationMeasurements = this.measurements.getAbbreviationMeasurements.bind(
-      this.measurements
-    );
     this.getMeasurements = this.measurements.getMeasurements.bind(this.measurements);
     this.getBulkMeasurements = this.measurements.getBulkMeasurements.bind(this.measurements);
     this.getBasicsAbbreviations = this.measurements.getBasicsAbbreviations.bind(this.measurements);
-    this.getBasicsAbbreviationInfo = this.measurements.getBasicsAbbreviationInfo.bind(
-      this.measurements
-    );
-    this.getBasicsAbbreviationMeasurements =
-      this.measurements.getBasicsAbbreviationMeasurements.bind(this.measurements);
-    this.getBasicsBulkMeasurements = this.measurements.getBasicsBulkMeasurements.bind(
-      this.measurements
-    );
-    this.getCalculationsAbbreviations = this.measurements.getCalculationsAbbreviations.bind(
-      this.measurements
-    );
-    this.getCalculationsAbbreviationInfo = this.measurements.getCalculationsAbbreviationInfo.bind(
-      this.measurements
-    );
-    this.getCalculationsAbbreviationMeasurements =
-      this.measurements.getCalculationsAbbreviationMeasurements.bind(this.measurements);
-    this.getCalculationsBulkMeasurements = this.measurements.getCalculationsBulkMeasurements.bind(
-      this.measurements
-    );
-    this.getCalculationsSimulation = this.measurements.getCalculationsSimulation.bind(
-      this.measurements
-    );
     this.getSatelliteIrradiance = this.measurements.getSatelliteIrradiance.bind(this.measurements);
-    this.getForecastYieldSpecificEnergy = this.measurements.getForecastYieldSpecificEnergy.bind(
-      this.measurements
-    );
     this.getForecast = this.measurements.getForecast.bind(this.measurements);
 
     // Tickets & Virtual Meters
@@ -100,7 +59,6 @@ export class VcomClient {
     this.createTicket = this.tickets.createTicket.bind(this.tickets);
     this.updateTicket = this.tickets.updateTicket.bind(this.tickets);
     this.getVirtualMeters = this.tickets.getVirtualMeters.bind(this.tickets);
-    this.getVirtualMeter = this.tickets.getVirtualMeter.bind(this.tickets);
     this.getVirtualMeterReadings = this.tickets.getVirtualMeterReadings.bind(this.tickets);
   }
 }

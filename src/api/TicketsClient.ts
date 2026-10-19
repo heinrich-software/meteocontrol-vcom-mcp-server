@@ -69,13 +69,6 @@ export class TicketsClient extends BaseClient {
     return response.data;
   }
 
-  async getVirtualMeter(systemKey: string, deviceId: string) {
-    const response = await this._get(
-      `/systems/${this.encode(systemKey)}/virtual-meters/${this.encode(deviceId)}`
-    );
-    return response.data;
-  }
-
   async getVirtualMeterReadings(params: {
     systemKey: string;
     deviceId: string;
