@@ -54,7 +54,7 @@ graph TD
 - **Axios instance** with the `X-API-KEY` header, a request timeout, and `maxContentLength`/`maxBodyLength` set to `maxResponseBytes` (default 20,000,000 bytes).
 - **Access token and login.** A request interceptor calls `ensureAuthenticated()` before every request except `/login`. Concurrent callers share one in-flight login promise (single-flight), so parallel tool calls cause exactly one login. The login request uses the same `timeout`. A 401 from `/login` is reported as an invalid username or password. If credentials are empty, login throws an error that names the missing variables.
 - **Token refresh.** On a 401 for any other request, the session clears the token (only if it is the token that request used), logs in again and replays the request once.
-- **Global throttle.** See below. Because the session is shared, the 1 request/second limit applies across all sub-clients.
+- **Global throttle.** See below. Because the session is shared, the 1 request/second limit applies across all sub-clients. Regular requests and their retries are throttled. Login requests and the single replay after a 401 are not throttled.
 - **Retry policy.** See below.
 
 ### Retry policy
@@ -66,6 +66,10 @@ graph TD
 | `GET` | Network errors (no response); status in `retryStatusCodes` (default 429, 500, 502, 503, 504) | Other status codes (for example 400, 403, 404) |
 | `PATCH` | Same as `GET` | Same as `GET` |
 | `POST` | Status 429 only | Network errors, timeouts, 5xx. The server may already have processed the request. |
+
+A 429 means the server did not process the request, so `POST` is retried on 429 regardless of `retryStatusCodes`.
+
+A response larger than `maxResponseBytes` is never retried (axios reports it as `ERR_BAD_RESPONSE` without a response). The tool error tells the LLM to narrow the date range.
 
 Backoff delay: `retryBaseDelay * 2^(attempt-1)` with +-25% jitter, capped at 30 seconds. This keeps `create_ticket` (`POST`) from creating duplicate tickets after a timeout.
 

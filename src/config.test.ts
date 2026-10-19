@@ -51,4 +51,32 @@ describe("loadConfig", () => {
   it("disables audit logging only for the literal string false", () => {
     expect(loadConfig({ ENABLE_AUDIT_LOG: "false" }).enableAudit).toBe(false);
   });
+
+  it("returns no warnings for a clean env", () => {
+    expect(
+      loadConfig({ LOG_LEVEL: "debug", METEOCONTROL_ENABLE_WRITE_TOOLS: "true" }).warnings
+    ).toEqual([]);
+    expect(loadConfig({}).warnings).toEqual([]);
+  });
+
+  it("warns about an invalid LOG_LEVEL without echoing credentials", () => {
+    const { warnings } = loadConfig({ LOG_LEVEL: "verbose", METEOCONTROL_PASSWORD: "secret-pw" });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("LOG_LEVEL");
+    expect(warnings[0]).toContain("info");
+    expect(warnings.join()).not.toContain("secret-pw");
+  });
+
+  it("warns about a malformed METEOCONTROL_ENABLE_WRITE_TOOLS", () => {
+    for (const value of ["1", "TRUE", "yes"]) {
+      const { warnings, enableWriteTools } = loadConfig({
+        METEOCONTROL_ENABLE_WRITE_TOOLS: value
+      });
+      expect(enableWriteTools).toBe(false);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain("METEOCONTROL_ENABLE_WRITE_TOOLS");
+      expect(warnings[0]).toContain("disabled");
+    }
+    expect(loadConfig({ METEOCONTROL_ENABLE_WRITE_TOOLS: "false" }).warnings).toEqual([]);
+  });
 });

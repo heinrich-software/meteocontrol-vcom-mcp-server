@@ -1,4 +1,4 @@
-import { dateSchema, isValidRange } from "./validation";
+import { dateSchema, idSchema, isValidRange, systemKeySchema } from "./validation";
 
 describe("dateSchema", () => {
   test.each([
@@ -45,5 +45,19 @@ describe("isValidRange", () => {
   test("treats offset-less datetimes as UTC regardless of host timezone", () => {
     expect(isValidRange("2026-02-28", "2026-02-28T00:00:00")).toBe(true);
     expect(isValidRange("2026-02-28T00:00:01", "2026-02-28")).toBe(false);
+  });
+});
+
+describe("idSchema / systemKeySchema", () => {
+  test.each([idSchema(100), systemKeySchema])("rejects path-like ids", (schema) => {
+    for (const value of ["..", ".", "a/b", "a b", "", "a".repeat(101), "a?b", "a%2Fb"]) {
+      expect(schema.safeParse(value).success).toBe(false);
+    }
+  });
+
+  test.each([idSchema(100), systemKeySchema])("accepts plain ids", (schema) => {
+    for (const value of ["ABC123", "E_Z-1.2", "...a", "a.."]) {
+      expect(schema.safeParse(value).success).toBe(true);
+    }
   });
 });

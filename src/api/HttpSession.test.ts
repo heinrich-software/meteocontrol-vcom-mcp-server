@@ -1,5 +1,5 @@
 import axios, { AxiosError } from "axios";
-import { HttpSession } from "./HttpSession";
+import { HttpSession, isResponseTooLarge } from "./HttpSession";
 import { VcomClientConfig } from "./types";
 
 jest.mock("axios");
@@ -84,6 +84,19 @@ describe("HttpSession", () => {
 
       await expect(createSession({ maxRetries: 3 }).get("/systems")).rejects.toEqual(error);
       expect(instance.get).toHaveBeenCalledTimes(3);
+    });
+
+    it("get is not retried when the response exceeds the size limit", async () => {
+      const error = {
+        isAxiosError: true,
+        code: "ERR_BAD_RESPONSE",
+        message: "maxContentLength size of 20000000 exceeded",
+        request: {}
+      };
+      instance.get.mockRejectedValue(error);
+
+      await expect(createSession().get("/systems")).rejects.toEqual(error);
+      expect(instance.get).toHaveBeenCalledTimes(1);
     });
 
     it("patch follows the get retry rules", async () => {
@@ -211,6 +224,27 @@ describe("HttpSession", () => {
       );
     });
 
+    it.each([
+      [{ data: {} }],
+      [{ data: { access_token: "" } }],
+      [{ data: { access_token: 5 } }],
+      [{}]
+    ])("login without a valid token fails and sets no token (%j)", async (response) => {
+      mockedAxios.post.mockResolvedValue(response);
+      createSession();
+
+      await expect(requestHandler()({ url: "/systems", headers: {} })).rejects.toThrow(
+        "Login succeeded but no access token was returned by the MeteoControl API."
+      );
+
+      mockedAxios.post.mockResolvedValue({ data: { access_token: "token-2" } });
+      const config = (await requestHandler()({ url: "/systems", headers: {} })) as {
+        headers: { Authorization: string };
+      };
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+      expect(config.headers.Authorization).toBe("Bearer token-2");
+    });
+
     it("maps a 401 on login to a credentials error", async () => {
       mockedAxios.post.mockRejectedValue({ isAxiosError: true, response: { status: 401 } });
       createSession();
@@ -249,5 +283,22 @@ describe("HttpSession", () => {
 
       expect(Date.now() - start).toBeGreaterThanOrEqual(190);
     });
+  });
+});
+
+describe("isResponseTooLarge", () => {
+  it("detects ERR_BAD_RESPONSE without a response", () => {
+    expect(isResponseTooLarge({ code: "ERR_BAD_RESPONSE", request: {} })).toBe(true);
+  });
+
+  it("detects a maxContentLength message", () => {
+    expect(isResponseTooLarge({ message: "maxContentLength size of 5 exceeded" })).toBe(true);
+  });
+
+  it("ignores ERR_BAD_RESPONSE with a response and unrelated errors", () => {
+    expect(isResponseTooLarge({ code: "ERR_BAD_RESPONSE", response: { status: 502 } })).toBe(false);
+    expect(isResponseTooLarge({ code: "ECONNABORTED", request: {} })).toBe(false);
+    expect(isResponseTooLarge(null)).toBe(false);
+    expect(isResponseTooLarge("maxContentLength")).toBe(false);
   });
 });

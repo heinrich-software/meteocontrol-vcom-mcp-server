@@ -236,4 +236,60 @@ describe("MCP server", () => {
     ).rejects.toThrow();
     expect(getTechnicalData).not.toHaveBeenCalled();
   });
+
+  test("response over the size limit gets a distinct message", async () => {
+    const err = Object.assign(new Error("maxContentLength size of 20000000 exceeded"), {
+      isAxiosError: true,
+      code: "ERR_BAD_RESPONSE",
+      request: {}
+    });
+    const client = await setup({ getBulkMeasurements: jest.fn().mockRejectedValue(err) });
+    const result = await client.callTool({
+      name: "get_bulk_measurements",
+      arguments: { systemKey: "ABC123", from: "2026-01-01", to: "2026-01-02" }
+    });
+    const text = (result.content as Array<{ text: string }>)[0].text;
+    expect(result.isError).toBe(true);
+    expect(text).toContain("Response exceeded the size limit");
+    expect(text).toContain("narrow the date range");
+    expect(text).not.toContain("Network error");
+  });
+
+  test.each(["..", ".", "a/b", "a b"])("systemKey %p is rejected", async (systemKey) => {
+    const getSystemDetails = jest.fn();
+    const client = await setup({ getSystemDetails });
+    const result = await client.callTool({ name: "get_system_details", arguments: { systemKey } });
+    expect(result.isError).toBe(true);
+    expect(getSystemDetails).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["update_ticket", { ticketId: "../x", status: "closed" }],
+    ["get_virtual_meter_readings", { systemKey: "ABC123", deviceId: "a/b" }]
+  ])("%s rejects path-like ids", async (name, args) => {
+    const updateTicket = jest.fn();
+    const getVirtualMeterReadings = jest.fn();
+    const client = await setup(
+      { updateTicket, getVirtualMeterReadings },
+      { enableWriteTools: true }
+    );
+    const result = await client.callTool({ name, arguments: args });
+    expect(result.isError).toBe(true);
+    expect(updateTicket).not.toHaveBeenCalled();
+    expect(getVirtualMeterReadings).not.toHaveBeenCalled();
+  });
+
+  test("oversized vcom://systems resource is served as text/plain", async () => {
+    const client = await setup({ getSystems: jest.fn().mockResolvedValue("x".repeat(300_000)) });
+    const res = await client.readResource({ uri: "vcom://systems" });
+    const content = res.contents[0] as { text?: string; mimeType?: string };
+    expect(content.text).toContain("[Truncated");
+    expect(content.mimeType).toBe("text/plain");
+  });
+
+  test("small vcom://systems resource stays application/json", async () => {
+    const client = await setup({ getSystems: jest.fn().mockResolvedValue([{ key: "ABC123" }]) });
+    const res = await client.readResource({ uri: "vcom://systems" });
+    expect((res.contents[0] as { mimeType?: string }).mimeType).toBe("application/json");
+  });
 });

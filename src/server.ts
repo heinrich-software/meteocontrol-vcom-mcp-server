@@ -2,11 +2,13 @@ import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mc
 import { z } from "zod";
 import { VcomClient } from "./api/vcomClient";
 import { Logger, getSafeErrorMessage, sanitizeErrorMessage } from "./utils/logger";
-import { jsonResult, capText } from "./toolResult";
+import { jsonResult, resourceContent } from "./toolResult";
+import { isResponseTooLarge } from "./api/HttpSession";
 import { VERSION } from "./version";
 import {
   dateSchema,
   hoursIntoFutureSchema,
+  idSchema,
   isValidRange,
   limitSchema,
   prioritySchema,
@@ -97,7 +99,9 @@ export function createServer(
     let message = "An unexpected error occurred.";
     let statusCode: number | undefined;
 
-    if (error && typeof error === "object" && "response" in error) {
+    if (isResponseTooLarge(error)) {
+      message = `Response exceeded the size limit in ${context}. Please narrow the date range or request fewer measurement types.`;
+    } else if (error && typeof error === "object" && "response" in error) {
       const axiosError = error as {
         response?: { status: number; data?: { message?: string } };
         request?: unknown;
@@ -381,7 +385,7 @@ export function createServer(
         title: "Update ticket",
         description: "Writes to VCOM: update an existing support ticket.",
         inputSchema: {
-          ticketId: z.string().min(1).max(100).describe("The ID of the ticket to update."),
+          ticketId: idSchema(100).describe("The ID of the ticket to update."),
           status: ticketStatusSchema,
           title: z.string().min(1).max(255).optional().describe("New title (1-255 characters)."),
           description: z
@@ -615,7 +619,7 @@ export function createServer(
       description: "Get readings for a specific virtual meter.",
       inputSchema: {
         systemKey: systemKeySchema,
-        deviceId: z.string().min(1).max(100).describe("The ID of the virtual meter."),
+        deviceId: idSchema(100).describe("The ID of the virtual meter."),
         from: dateSchema
           .optional()
           .describe("Optional start date in YYYY-MM-DD or ISO 8601 format."),
@@ -716,8 +720,7 @@ export function createServer(
         contents: [
           {
             uri: uri.href,
-            text: capText(JSON.stringify(systems, null, 2)),
-            mimeType: "application/json"
+            ...resourceContent(systems)
           }
         ]
       };
@@ -753,7 +756,9 @@ export function createServer(
 
       const parsedKey = systemKeySchema.safeParse(variables.systemKey);
       if (!parsedKey.success) {
-        throw new Error("Invalid systemKey: must be a string of 1-100 characters.");
+        throw new Error(
+          "Invalid systemKey: must be 1-100 characters of letters, digits, '.', '_' or '-'."
+        );
       }
       const systemKey = parsedKey.data;
       const resourceUri = `vcom://systems/${systemKey}/technical-data`;
@@ -781,8 +786,7 @@ export function createServer(
           contents: [
             {
               uri: uri.href,
-              text: capText(JSON.stringify(data, null, 2)),
-              mimeType: "application/json"
+              ...resourceContent(data)
             }
           ]
         };

@@ -21,6 +21,21 @@ const MAX_BACKOFF_MS = 30000;
 const BEARER_PREFIX = "Bearer ";
 
 /**
+ * True if axios aborted because the response exceeded `maxContentLength`.
+ * axios reports this as ERR_BAD_RESPONSE without a response object.
+ */
+export function isResponseTooLarge(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { code, message, response } = error as {
+    code?: unknown;
+    message?: unknown;
+    response?: unknown;
+  };
+  if (typeof message === "string" && message.includes("maxContentLength")) return true;
+  return code === "ERR_BAD_RESPONSE" && !response;
+}
+
+/**
  * Shared HTTP session for all VCOM sub-clients.
  * Owns the axios instance, the access token, the global throttle and the retry policy.
  */
@@ -142,7 +157,13 @@ export class HttpSession {
         }
       );
 
-      this.accessToken = response.data.access_token;
+      const token: unknown = response.data?.access_token;
+      if (typeof token !== "string" || token === "") {
+        throw new Error(
+          "Login succeeded but no access token was returned by the MeteoControl API."
+        );
+      }
+      this.accessToken = token;
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.status === 401) {
         throw new Error("Invalid MeteoControl username or password.");
@@ -174,6 +195,8 @@ export class HttpSession {
 
   private shouldRetry(method: HttpMethod, error: AxiosError, attempt: number): boolean {
     if (attempt >= this.config.maxRetries) return false;
+    // Retrying would download the oversized response again.
+    if (isResponseTooLarge(error)) return false;
     // POST is not idempotent: retry only when the server rejected it up front (429).
     if (method === "POST") return error.response?.status === 429;
     if (!error.response) return true;

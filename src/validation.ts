@@ -48,7 +48,20 @@ export function isValidRange(from?: string, to?: string): boolean {
   return Date.parse(normalizeDate(from)) <= Date.parse(normalizeDate(to));
 }
 
-export const systemKeySchema = z.string().min(1).max(100).describe("The unique key of the system.");
+const ID_REGEX = /^(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
+
+/**
+ * Identifier that ends up in a URL path. Letters, digits, `.`, `_` and `-` only;
+ * `.` and `..` are rejected to prevent path traversal.
+ */
+export const idSchema = (maxLength: number) =>
+  z
+    .string()
+    .min(1)
+    .max(maxLength)
+    .regex(ID_REGEX, "Only letters, digits, '.', '_' and '-' are allowed.");
+
+export const systemKeySchema = idSchema(100).describe("The unique key of the system.");
 
 export const limitSchema = z
   .number()
