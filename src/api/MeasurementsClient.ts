@@ -9,6 +9,8 @@ function toNumericValue(raw: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+export type MeasurementSource = "basics" | "calculations";
+
 const MAX_ABBREVIATIONS_PER_REQUEST = 5;
 
 function chunk<T>(items: T[], size: number): T[][] {
@@ -25,12 +27,14 @@ export class MeasurementsClient extends BaseClient {
       endDate: string;
       measurementType: string[];
       resolution?: string;
+      source?: MeasurementSource;
     },
     options: CallOptions = {}
   ): Promise<{ measurements: MeasurementPoint[] }> {
     const types = [...new Set(params.measurementType)];
+    const segment = params.source ?? "basics";
     const path = (ids: string[]) =>
-      `/systems/${this.encode(params.systemKey)}/basics/abbreviations/${ids.map(this.encode).join(",")}/measurements`;
+      `/systems/${this.encode(params.systemKey)}/${segment}/abbreviations/${ids.map(this.encode).join(",")}/measurements`;
 
     // Sequential, so a failing chunk (e.g. an exhausted quota) stops further requests.
     const responses = [];
@@ -99,6 +103,15 @@ export class MeasurementsClient extends BaseClient {
       `/systems/${this.encode(systemKey)}/basics/abbreviations`,
       {},
       { cacheTtlMs: CACHE_TTL_MS.abbreviations, signal: options.signal }
+    );
+    return response.data;
+  }
+
+  async getCalculationAbbreviations(systemKey: string, options: CallOptions = {}) {
+    const response = await this._get(
+      `/systems/${this.encode(systemKey)}/calculations/abbreviations`,
+      {},
+      { cacheTtlMs: CACHE_TTL_MS.calculationAbbreviations, signal: options.signal }
     );
     return response.data;
   }

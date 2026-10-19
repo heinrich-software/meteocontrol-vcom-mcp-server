@@ -2,6 +2,7 @@ import { HttpSession } from "./HttpSession";
 import { SystemsClient } from "./SystemsClient";
 import { MeasurementsClient } from "./MeasurementsClient";
 import { DevicesClient } from "./DevicesClient";
+import { AnalyticsClient } from "./AnalyticsClient";
 import { TicketsClient } from "./TicketsClient";
 import { VcomClientConfig } from "./types";
 
@@ -16,6 +17,7 @@ export class VcomClient {
   private measurements: MeasurementsClient;
   private tickets: TicketsClient;
   private devices: DevicesClient;
+  private analytics: AnalyticsClient;
 
   // Systems
   public getSystems;
@@ -27,6 +29,7 @@ export class VcomClient {
   public getMeasurements;
   public getBulkMeasurements;
   public getBasicsAbbreviations;
+  public getCalculationAbbreviations;
   public getSatelliteIrradiance;
   public getForecast;
 
@@ -36,6 +39,10 @@ export class VcomClient {
   public getDeviceAbbreviations;
   public getDeviceMeasurements;
   public getDeviceBulkMeasurements;
+
+  // Analytics
+  public getSimulation;
+  public getInverterPr;
 
   // Tickets & Virtual Meters
   public getTickets;
@@ -50,6 +57,7 @@ export class VcomClient {
     this.measurements = new MeasurementsClient(session);
     this.tickets = new TicketsClient(session);
     this.devices = new DevicesClient(session);
+    this.analytics = new AnalyticsClient(session);
 
     // Systems
     this.getSystems = this.systems.getSystems.bind(this.systems);
@@ -61,6 +69,9 @@ export class VcomClient {
     this.getMeasurements = this.measurements.getMeasurements.bind(this.measurements);
     this.getBulkMeasurements = this.measurements.getBulkMeasurements.bind(this.measurements);
     this.getBasicsAbbreviations = this.measurements.getBasicsAbbreviations.bind(this.measurements);
+    this.getCalculationAbbreviations = this.measurements.getCalculationAbbreviations.bind(
+      this.measurements
+    );
     this.getSatelliteIrradiance = this.measurements.getSatelliteIrradiance.bind(this.measurements);
     this.getForecast = this.measurements.getForecast.bind(this.measurements);
 
@@ -70,6 +81,10 @@ export class VcomClient {
     this.getDeviceAbbreviations = this.devices.getDeviceAbbreviations.bind(this.devices);
     this.getDeviceMeasurements = this.devices.getDeviceMeasurements.bind(this.devices);
     this.getDeviceBulkMeasurements = this.devices.getDeviceBulkMeasurements.bind(this.devices);
+
+    // Analytics
+    this.getSimulation = this.analytics.getSimulation.bind(this.analytics);
+    this.getInverterPr = this.analytics.getInverterPr.bind(this.analytics);
 
     // Tickets & Virtual Meters
     this.getTickets = this.tickets.getTickets.bind(this.tickets);

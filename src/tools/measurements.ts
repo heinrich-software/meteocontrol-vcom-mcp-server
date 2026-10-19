@@ -6,6 +6,7 @@ import {
   MAX_SPAN,
   abbreviationSchema,
   bulkResolutionSchema,
+  calculationResolutionSchema,
   dateSchema,
   datetimeSchema,
   forecastCategorySchema,
@@ -21,6 +22,15 @@ import { READ_ONLY_ANNOTATIONS, errorResult, spanErrorResult } from "./shared";
 import type { ServerOptions } from "../server";
 import type { ToolContext } from "./shared";
 
+const CALCULATION_RESOLUTION_ERROR =
+  'Calculations support the resolutions day, month and year. Omit resolution for day, or set source to "basics" for finer resolutions.';
+
+const sourceSchema = z
+  .enum(["basics", "calculations"])
+  .describe(
+    'Data source, defaults to "basics" (measured values). "calculations" returns VCOM-calculated values such as PR (performance ratio, %), VFG (availability) and E_N (normalized production).'
+  );
+
 export function registerMeasurementTools(
   server: McpServer,
   ctx: ToolContext,
@@ -33,19 +43,22 @@ export function registerMeasurementTools(
     "get_abbreviations",
     {
       title: "List measurement abbreviations",
-      description: "List the measurement abbreviations/types available for a system.",
-      inputSchema: { systemKey: systemKeySchema },
+      description:
+        'List the measurement abbreviation IDs available for a system; use them as measurementType in get_measurements. Get systemKey from get_systems. With source "calculations" it lists VCOM-calculated values such as PR (performance ratio), VFG (availability) and E_N (normalized production).',
+      inputSchema: { systemKey: systemKeySchema, source: sourceSchema.optional() },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey }, extra) => {
+    async ({ systemKey, source }, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
-      return withAuditLog("get_abbreviations", { systemKey }, async () => {
+      return withAuditLog("get_abbreviations", { systemKey, source }, async () => {
         try {
-          const abbreviations = await client.getBasicsAbbreviations(systemKey, {
-            signal: extra.signal
-          });
+          const options = { signal: extra.signal };
+          const abbreviations =
+            source === "calculations"
+              ? await client.getCalculationAbbreviations(systemKey, options)
+              : await client.getBasicsAbbreviations(systemKey, options);
           return jsonResult(abbreviations);
         } catch (error) {
           return handleApiError(error, "get_abbreviations", "get_abbreviations");
@@ -60,7 +73,7 @@ export function registerMeasurementTools(
     {
       title: "Get measurements",
       description:
-        "Retrieve measurements for a specific system and time range. Values may be null when VCOM reports no numeric value.",
+        'Retrieve measurements for a system and time range as a flat list of timestamp, type and value points; values may be null when VCOM reports no numeric value. Get systemKey from get_systems and the IDs from get_abbreviations (same source). With source "calculations" it returns VCOM-calculated values such as PR (performance ratio, %), VFG (availability) and E_N (normalized production), only in day, month or year resolution.',
       inputSchema: {
         systemKey: systemKeySchema,
         startDate: dateSchema.describe("Start date in YYYY-MM-DD or ISO 8601 format."),
@@ -75,17 +88,26 @@ export function registerMeasurementTools(
         resolution: measurementResolutionSchema
           .optional()
           .describe(
-            "Data resolution, defaults to interval. Max span: 31 days (interval, fifteen-minutes, thirty-minutes, hour), 60 days (day), 1 year (month), unlimited (year)."
-          )
+            "Data resolution, defaults to interval (day for source calculations, which only supports day, month, year). Max span: 31 days (interval, fifteen-minutes, thirty-minutes, hour), 60 days (day), 1 year (month), unlimited (year)."
+          ),
+        source: sourceSchema.optional()
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, startDate, endDate, measurementType, resolution }, extra) => {
+    async ({ systemKey, startDate, endDate, measurementType, resolution, source }, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
+      const isCalculation = source === "calculations";
+      if (
+        isCalculation &&
+        resolution &&
+        !calculationResolutionSchema.safeParse(resolution).success
+      ) {
+        return errorResult(CALCULATION_RESOLUTION_ERROR);
+      }
       const invalidRange = rangeError("startDate", "endDate", startDate, endDate);
       if (invalidRange) return invalidRange;
-      const effectiveResolution = resolution ?? "interval";
+      const effectiveResolution = resolution ?? (isCalculation ? "day" : "interval");
       const tooLong = spanErrorResult(
         startDate,
         endDate,
@@ -96,11 +118,11 @@ export function registerMeasurementTools(
 
       return withAuditLog(
         "get_measurements",
-        { systemKey, startDate, endDate, measurementType, resolution },
+        { systemKey, startDate, endDate, measurementType, resolution, source },
         async () => {
           try {
             const measurements = await client.getMeasurements(
-              { systemKey, startDate, endDate, measurementType, resolution },
+              { systemKey, startDate, endDate, measurementType, resolution, source },
               { signal: extra.signal }
             );
             return jsonResult(measurements);

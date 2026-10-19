@@ -1,4 +1,5 @@
 import { CACHE_TTL_MS } from "./cacheTtl";
+import { AnalyticsClient } from "./AnalyticsClient";
 import { DevicesClient } from "./DevicesClient";
 import { HttpSession } from "./HttpSession";
 import { MeasurementsClient } from "./MeasurementsClient";
@@ -9,7 +10,8 @@ const CACHE_OPTIONS: Record<string, { cacheTtlMs: number }> = {
   getSystems: { cacheTtlMs: CACHE_TTL_MS.systems },
   getSystemDetails: { cacheTtlMs: CACHE_TTL_MS.systemDetails },
   getTechnicalData: { cacheTtlMs: CACHE_TTL_MS.technicalData },
-  getBasicsAbbreviations: { cacheTtlMs: CACHE_TTL_MS.abbreviations }
+  getBasicsAbbreviations: { cacheTtlMs: CACHE_TTL_MS.abbreviations },
+  getCalculationAbbreviations: { cacheTtlMs: CACHE_TTL_MS.calculationAbbreviations }
 };
 
 function createSession(data: unknown = { ok: true }) {
@@ -259,6 +261,48 @@ describe("MeasurementsClient", () => {
       expect(get).toHaveBeenCalledTimes(1);
     });
 
+    it("requests the calculations endpoint when source is calculations", async () => {
+      const { get, session } = createSession({
+        data: { PR: [{ timestamp: "t1", value: 82.3 }] }
+      });
+
+      const result = await new MeasurementsClient(session).getMeasurements({
+        systemKey: "SYS1",
+        startDate: range.from,
+        endDate: range.to,
+        measurementType: ["PR"],
+        resolution: "month",
+        source: "calculations"
+      });
+
+      expect(get).toHaveBeenCalledWith(
+        "/systems/SYS1/calculations/abbreviations/PR/measurements",
+        { ...range, resolution: "month" },
+        {}
+      );
+      expect(result.measurements).toEqual([
+        { timestamp: "t1", type: "PR", value: 82.3, systemKey: "SYS1" }
+      ]);
+    });
+
+    it("chunks calculations requests like basics requests", async () => {
+      const types = Array.from({ length: 6 }, (_, i) => `C${i + 1}`);
+      const { get, session } = sessionFor(() => ({ data: {} }));
+
+      await new MeasurementsClient(session).getMeasurements({
+        systemKey: "S1",
+        startDate: range.from,
+        endDate: range.to,
+        measurementType: types,
+        source: "calculations"
+      });
+
+      expect(get.mock.calls.map((call) => call[0])).toEqual([
+        "/systems/S1/calculations/abbreviations/C1,C2,C3,C4,C5/measurements",
+        "/systems/S1/calculations/abbreviations/C6/measurements"
+      ]);
+    });
+
     it("skips null and non-object elements inside a measurement array", async () => {
       const { session } = createSession({
         data: {
@@ -363,6 +407,7 @@ describe("MeasurementsClient", () => {
 
   it.each([
     ["getBasicsAbbreviations", ["S1"], "/systems/S1/basics/abbreviations", {}],
+    ["getCalculationAbbreviations", ["S1"], "/systems/S1/calculations/abbreviations", {}],
     [
       "getSatelliteIrradiance",
       [{ systemKey: "S1", ...range, resolution: "day" }],
@@ -545,6 +590,58 @@ describe("DevicesClient", () => {
       "/systems/SYS1/meters",
       {},
       { cacheTtlMs: CACHE_TTL_MS.devices, signal }
+    );
+  });
+});
+
+describe("AnalyticsClient", () => {
+  const range = { from: "2026-02-01T00:00:00+01:00", to: "2026-02-01T23:59:59+01:00" };
+
+  it("getSimulation requests the simulation endpoint", async () => {
+    const { get, session } = createSession({ data: [{ timestamp: "t", expected: 2.5 }] });
+
+    const result = await new AnalyticsClient(session).getSimulation({
+      systemKey: "S 1",
+      ...range,
+      resolution: "day",
+      considerPowerControl: false
+    });
+
+    expect(get).toHaveBeenCalledWith(
+      "/systems/S%201/calculations/simulation",
+      { ...range, resolution: "day", considerPowerControl: false },
+      {}
+    );
+    expect(result).toEqual({ data: [{ timestamp: "t", expected: 2.5 }] });
+  });
+
+  it("getSimulation omits unset optional parameters", async () => {
+    const { get, session } = createSession();
+
+    await new AnalyticsClient(session).getSimulation({ systemKey: "S1", ...range });
+
+    expect(get).toHaveBeenCalledWith("/systems/S1/calculations/simulation", range, {});
+  });
+
+  it("getInverterPr joins device IDs and forwards the signal", async () => {
+    const { get, session } = createSession({ data: {} });
+    const { signal } = new AbortController();
+
+    await new AnalyticsClient(session).getInverterPr(
+      {
+        systemKey: "S1",
+        from: "2026-01-01",
+        to: "2026-01-03",
+        deviceIds: ["Id1.1", "Id1.2"],
+        resolution: "month"
+      },
+      { signal }
+    );
+
+    expect(get).toHaveBeenCalledWith(
+      "/systems/S1/inverters/pr",
+      { from: "2026-01-01", to: "2026-01-03", deviceIds: "Id1.1,Id1.2", resolution: "month" },
+      { signal }
     );
   });
 });

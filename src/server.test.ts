@@ -24,7 +24,9 @@ const EXPECTED_TOOLS = [
   "get_devices",
   "get_device_abbreviations",
   "get_device_measurements",
-  "get_device_bulk_measurements"
+  "get_device_bulk_measurements",
+  "get_simulation",
+  "get_inverter_pr"
 ].sort();
 
 const CALL_OPTIONS = { signal: expect.any(AbortSignal) };
@@ -55,11 +57,11 @@ describe("MCP server", () => {
     consoleErrorSpy.mockRestore();
   });
 
-  test("default tools/list has 17 read-only tools", async () => {
+  test("default tools/list has 19 read-only tools", async () => {
     const client = await setup({});
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(READ_ONLY_TOOLS);
-    expect(tools).toHaveLength(17);
+    expect(tools).toHaveLength(19);
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint).toBe(true);
       expect(tool.annotations?.openWorldHint).toBe(tool.name !== "get_current_time");
@@ -73,7 +75,7 @@ describe("MCP server", () => {
     const client = await setup({}, { enableWriteTools: true });
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(EXPECTED_TOOLS);
-    expect(tools).toHaveLength(19);
+    expect(tools).toHaveLength(21);
 
     const byName = new Map(tools.map((t) => [t.name, t]));
     expect(byName.get("create_ticket")?.annotations).toEqual({
@@ -444,6 +446,113 @@ describe("MCP server", () => {
     expect(result.isError).toBeFalsy();
     expect(getBasicsAbbreviations).toHaveBeenCalledWith("ABC123", CALL_OPTIONS);
     expect(JSON.stringify(result.content)).toContain("G_M0");
+  });
+
+  test("get_abbreviations with source calculations lists calculation IDs", async () => {
+    const getBasicsAbbreviations = jest.fn();
+    const getCalculationAbbreviations = jest.fn().mockResolvedValue({ data: ["PR", "VFG"] });
+    const client = await setup({ getBasicsAbbreviations, getCalculationAbbreviations });
+
+    const result = await client.callTool({
+      name: "get_abbreviations",
+      arguments: { systemKey: "ABC123", source: "calculations" }
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(getCalculationAbbreviations).toHaveBeenCalledWith("ABC123", CALL_OPTIONS);
+    expect(getBasicsAbbreviations).not.toHaveBeenCalled();
+    expect(JSON.stringify(result.content)).toContain("VFG");
+  });
+
+  test("get_abbreviations rejects an unknown source", async () => {
+    const client = await setup({});
+    const result = await client.callTool({
+      name: "get_abbreviations",
+      arguments: { systemKey: "ABC123", source: "devices" }
+    });
+    expect(result.isError).toBe(true);
+  });
+
+  describe("get_measurements with source calculations", () => {
+    const base = {
+      systemKey: "ABC123",
+      startDate: "2026-01-01",
+      endDate: "2026-01-31",
+      measurementType: ["PR"],
+      source: "calculations"
+    };
+
+    test("passes the source to the client", async () => {
+      const getMeasurements = jest.fn().mockResolvedValue({ measurements: [] });
+      const client = await setup({ getMeasurements });
+      const result = await client.callTool({
+        name: "get_measurements",
+        arguments: { ...base, resolution: "day" }
+      });
+      expect(result.isError).toBeFalsy();
+      expect(getMeasurements).toHaveBeenCalledWith(
+        expect.objectContaining({ source: "calculations", resolution: "day" }),
+        CALL_OPTIONS
+      );
+    });
+
+    test.each(["interval", "hour", "fifteen-minutes"])(
+      "rejects the %s resolution",
+      async (resolution) => {
+        const getMeasurements = jest.fn();
+        const client = await setup({ getMeasurements });
+        const result = await client.callTool({
+          name: "get_measurements",
+          arguments: { ...base, resolution }
+        });
+        expect(result.isError).toBe(true);
+        expect(JSON.stringify(result.content)).toContain(
+          "Calculations support the resolutions day, month and year."
+        );
+        expect(getMeasurements).not.toHaveBeenCalled();
+      }
+    );
+
+    test("applies the day span by default instead of the interval span", async () => {
+      const getMeasurements = jest.fn().mockResolvedValue({ measurements: [] });
+      const client = await setup({ getMeasurements });
+      const ok = await client.callTool({
+        name: "get_measurements",
+        arguments: { ...base, endDate: "2026-03-01" }
+      });
+      expect(ok.isError).toBeFalsy();
+      const tooLong = await client.callTool({
+        name: "get_measurements",
+        arguments: { ...base, endDate: "2026-03-05" }
+      });
+      expect(tooLong.isError).toBe(true);
+      expect(JSON.stringify(tooLong.content)).toContain("is 60 days");
+    });
+
+    test("rejects a month span above one year", async () => {
+      const getMeasurements = jest.fn();
+      const client = await setup({ getMeasurements });
+      const result = await client.callTool({
+        name: "get_measurements",
+        arguments: { ...base, endDate: "2027-03-01", resolution: "month" }
+      });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain("is 1 year");
+      expect(getMeasurements).not.toHaveBeenCalled();
+    });
+  });
+
+  test("calculation tool texts name the common calculation IDs", async () => {
+    const client = await setup({});
+    const { tools } = await client.listTools();
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    for (const name of ["get_abbreviations", "get_measurements"]) {
+      const text = JSON.stringify(byName.get(name));
+      expect(text).toContain("PR");
+      expect(text).toContain("VFG");
+      expect(text).toContain("E_N");
+      expect(text).toContain("calculations");
+    }
   });
 
   test("get_measurements passes resolution and rejects an unknown one", async () => {
