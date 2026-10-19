@@ -15,26 +15,11 @@ import {
   measurementResolutionSchema,
   pairError,
   satelliteResolutionSchema,
-  spanError,
   systemKeySchema
 } from "../validation";
-import { READ_ONLY_ANNOTATIONS } from "./shared";
+import { READ_ONLY_ANNOTATIONS, errorResult, spanErrorResult } from "./shared";
 import type { ServerOptions } from "../server";
-import type { ToolContext, ToolErrorResult } from "./shared";
-
-function errorResult(text: string): ToolErrorResult {
-  return { isError: true, content: [{ type: "text" as const, text }] };
-}
-
-function spanErrorResult(
-  from: string,
-  to: string,
-  limit: Parameters<typeof spanError>[2],
-  resolution: string
-): ToolErrorResult | null {
-  const message = spanError(from, to, limit, resolution);
-  return message ? errorResult(message) : null;
-}
+import type { ToolContext } from "./shared";
 
 export function registerMeasurementTools(
   server: McpServer,

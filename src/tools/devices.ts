@@ -16,36 +16,48 @@ import {
   spanError,
   systemKeySchema
 } from "../validation";
-import { READ_ONLY_ANNOTATIONS } from "./shared";
+import { READ_ONLY_ANNOTATIONS, errorResult, spanErrorResult } from "./shared";
 import type { ServerOptions } from "../server";
 import type { ToolContext, ToolErrorResult } from "./shared";
 
-const STATUS_RESOLUTION_ERROR = "Status devices do not support a resolution.";
+const STATUS_RESOLUTION_ERROR = "Status devices do not support a resolution. Omit resolution.";
+const BULK_SPAN_ERROR = `Invalid range: the maximum span for bulk requests is ${BULK_MAX_SPAN.label}.`;
 
 const deviceTypeField = deviceTypeSchema.describe(
-  "Device type: inverters, sensors (irradiance, temperature), meters, statuses (status signals), stringboxes, trackers, batteries or power-plant-controllers."
+  "Device type: inverters (DC/AC conversion), sensors (irradiance, temperature, wind), meters (energy/grid meters), statuses (status and alarm signals), stringboxes (DC string monitoring), trackers (solar tracker drives), batteries (storage systems) or power-plant-controllers (grid feed-in control)."
 );
 
 const deviceIdField = idSchema(100).describe("Device ID from get_devices.");
 
-function errorResult(text: string): ToolErrorResult {
-  return { isError: true, content: [{ type: "text" as const, text }] };
-}
+type RangeCheck = (
+  fromName: string,
+  toName: string,
+  from?: string,
+  to?: string
+) => ToolErrorResult | null;
 
-function statusSpanError(from: string, to: string): ToolErrorResult | null {
-  return spanError(from, to, STATUS_MAX_SPAN, "interval")
-    ? errorResult(`Invalid range: the maximum span for status devices is ${STATUS_MAX_SPAN.label}.`)
-    : null;
-}
-
-function resolutionSpanError(
-  from: string,
-  to: string,
-  limit: Parameters<typeof spanError>[2],
-  resolution: string
+/** Checks resolution, range and span before any request; returns the first error. */
+function deviceRangeError(
+  rangeError: RangeCheck,
+  input: { deviceType: string; from: string; to: string; resolution?: string; bulk: boolean }
 ): ToolErrorResult | null {
-  const message = spanError(from, to, limit, resolution);
-  return message ? errorResult(message) : null;
+  const { deviceType, from, to, resolution, bulk } = input;
+  const isStatus = deviceType === "statuses";
+  if (isStatus && resolution) return errorResult(STATUS_RESOLUTION_ERROR);
+  const invalidRange = rangeError("from", "to", from, to);
+  if (invalidRange) return invalidRange;
+  if (isStatus) {
+    return spanError(from, to, STATUS_MAX_SPAN, "interval")
+      ? errorResult(
+          `Invalid range: the maximum span for status devices is ${STATUS_MAX_SPAN.label}.`
+        )
+      : null;
+  }
+  if (bulk) {
+    return spanError(from, to, BULK_MAX_SPAN, "interval") ? errorResult(BULK_SPAN_ERROR) : null;
+  }
+  const effective = resolution ?? "interval";
+  return spanErrorResult(from, to, MAX_SPAN[effective], effective);
 }
 
 export function registerDeviceTools(
@@ -93,7 +105,7 @@ export function registerDeviceTools(
     {
       title: "List device abbreviations",
       description:
-        "List the measurement abbreviation IDs a device provides. Get the device ID from get_devices; use the abbreviations in get_device_measurements.",
+        "List the measurement abbreviation IDs a device provides. Get systemKey from get_systems and the device ID from get_devices; use the abbreviations in get_device_measurements.",
       inputSchema: {
         systemKey: systemKeySchema,
         deviceType: deviceTypeField,
@@ -127,7 +139,7 @@ export function registerDeviceTools(
     {
       title: "Get device measurements",
       description:
-        "Get measurements of selected devices and abbreviations for a time range. Get device IDs from get_devices and abbreviations from get_device_abbreviations. Max span depends on resolution: 1 day (minute), 31 days (interval to hour), 60 days (day), 1 year (month), unlimited (year); statuses allow 24 hours and no resolution.",
+        "Get measurements of selected devices and abbreviations for a time range. Get systemKey from get_systems, device IDs from get_devices and abbreviations from get_device_abbreviations. Max span depends on resolution: 1 day (minute), 31 days (interval to hour), 60 days (day), 1 year (month), unlimited (year); statuses allow 24 hours and no resolution.",
       inputSchema: {
         systemKey: systemKeySchema,
         deviceType: deviceTypeField,
@@ -148,19 +160,14 @@ export function registerDeviceTools(
     async ({ systemKey, deviceType, deviceIds, abbreviations, from, to, resolution }, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
-      const isStatus = deviceType === "statuses";
-      if (isStatus && resolution) return errorResult(STATUS_RESOLUTION_ERROR);
-      const invalidRange = rangeError("from", "to", from, to);
-      if (invalidRange) return invalidRange;
-      const tooLong = isStatus
-        ? statusSpanError(from, to)
-        : resolutionSpanError(
-            from,
-            to,
-            MAX_SPAN[resolution ?? "interval"],
-            resolution ?? "interval"
-          );
-      if (tooLong) return tooLong;
+      const invalid = deviceRangeError(rangeError, {
+        deviceType,
+        from,
+        to,
+        resolution,
+        bulk: false
+      });
+      if (invalid) return invalid;
 
       const params = {
         systemKey,
@@ -187,7 +194,7 @@ export function registerDeviceTools(
     {
       title: "Get device bulk measurements",
       description:
-        "Get measurements of many devices of one type in one call, grouped by timestamp. Get device IDs from get_devices and abbreviations from get_device_abbreviations. Time range is at most 24 hours.",
+        "Get measurements of many devices of one type in one call, grouped by timestamp. Get systemKey from get_systems, device IDs from get_devices and abbreviations from get_device_abbreviations. Time range is at most 24 hours.",
       inputSchema: {
         systemKey: systemKeySchema,
         deviceType: deviceTypeField,
@@ -220,14 +227,14 @@ export function registerDeviceTools(
     async ({ systemKey, deviceType, from, to, resolution, deviceIds, abbreviations }, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
-      const isStatus = deviceType === "statuses";
-      if (isStatus && resolution) return errorResult(STATUS_RESOLUTION_ERROR);
-      const invalidRange = rangeError("from", "to", from, to);
-      if (invalidRange) return invalidRange;
-      const tooLong = isStatus
-        ? statusSpanError(from, to)
-        : resolutionSpanError(from, to, BULK_MAX_SPAN, resolution ?? "interval");
-      if (tooLong) return tooLong;
+      const invalid = deviceRangeError(rangeError, {
+        deviceType,
+        from,
+        to,
+        resolution,
+        bulk: true
+      });
+      if (invalid) return invalid;
 
       const params = {
         systemKey,

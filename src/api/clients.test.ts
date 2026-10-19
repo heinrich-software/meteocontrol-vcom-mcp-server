@@ -493,11 +493,12 @@ describe("DevicesClient", () => {
       ...range
     });
 
-    expect(get).toHaveBeenCalledWith(
-      "/systems/SYS1/statuses/10001/abbreviations/STATE/measurements",
-      { ...range, resolution: undefined },
-      {}
+    expect(get.mock.calls[0][0]).toBe(
+      "/systems/SYS1/statuses/10001/abbreviations/STATE/measurements"
     );
+    const params = get.mock.calls[0][1] as Record<string, unknown>;
+    expect(params).toEqual(range);
+    expect(Object.keys(params)).not.toContain("resolution");
   });
 
   it("getDeviceBulkMeasurements joins the optional filters", async () => {

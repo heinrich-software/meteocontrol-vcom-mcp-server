@@ -622,7 +622,9 @@ describe("MCP server", () => {
         arguments: { ...measurementArgs, deviceType: "statuses", resolution: "hour" }
       });
       expect(result.isError).toBe(true);
-      expect(textOf(result)).toContain("Status devices do not support a resolution.");
+      expect(textOf(result)).toContain(
+        "Status devices do not support a resolution. Omit resolution."
+      );
       expect(getDeviceMeasurements).not.toHaveBeenCalled();
     });
 
@@ -741,13 +743,33 @@ describe("MCP server", () => {
         arguments: { ...base, resolution: "hour" }
       });
       expect(withResolution.isError).toBe(true);
-      expect(textOf(withResolution)).toContain("Status devices do not support a resolution.");
+      expect(textOf(withResolution)).toContain(
+        "Status devices do not support a resolution. Omit resolution."
+      );
       const tooLong = await client.callTool({
         name: "get_device_bulk_measurements",
         arguments: { ...base, to: "2026-02-02T01:00:00Z" }
       });
       expect(tooLong.isError).toBe(true);
       expect(textOf(tooLong)).toContain("24 hours");
+      expect(getDeviceBulkMeasurements).not.toHaveBeenCalled();
+    });
+
+    test("get_device_bulk_measurements reports the bulk span limit for 25 hours", async () => {
+      const getDeviceBulkMeasurements = jest.fn();
+      const client = await setup({ getDeviceBulkMeasurements });
+      const result = await client.callTool({
+        name: "get_device_bulk_measurements",
+        arguments: {
+          systemKey: "ABC123",
+          deviceType: "inverters",
+          resolution: "hour",
+          from: "2026-02-01T00:00:00Z",
+          to: "2026-02-02T01:00:00Z"
+        }
+      });
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toBe("Invalid range: the maximum span for bulk requests is 24 hours.");
       expect(getDeviceBulkMeasurements).not.toHaveBeenCalled();
     });
 
