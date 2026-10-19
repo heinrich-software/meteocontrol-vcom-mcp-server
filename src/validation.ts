@@ -78,12 +78,11 @@ export const abbreviationSchema = idSchema(50);
 
 export const systemKeySchema = idSchema(100).describe("The unique key of the system.");
 
-export const ticketIdSchema = z
-  .string()
-  .min(1)
-  .max(20)
-  .regex(/^\d+$/, "ticketId must contain digits only.")
-  .describe("The numeric ID of the ticket.");
+/** Numeric identifier (1-20 digits) that ends up in a URL path. */
+export const numericIdSchema = (name: string) =>
+  z.string().min(1).max(20).regex(/^\d+$/, `${name} must contain digits only.`);
+
+export const ticketIdSchema = numericIdSchema("ticketId").describe("The numeric ID of the ticket.");
 
 export const ticketDesignationSchema = z
   .string()
@@ -163,12 +162,65 @@ export const bulkResolutionSchema = z.enum([
   "day"
 ]);
 
+export const deviceTypeSchema = z.enum([
+  "inverters",
+  "sensors",
+  "meters",
+  "statuses",
+  "stringboxes",
+  "trackers",
+  "batteries",
+  "power-plant-controllers"
+]);
+
+export type DeviceType = z.infer<typeof deviceTypeSchema>;
+
+export const deviceResolutionSchema = z.enum([
+  "minute",
+  "interval",
+  "fifteen-minutes",
+  "thirty-minutes",
+  "hour",
+  "day",
+  "month",
+  "year"
+]);
+
+export const deviceBulkResolutionSchema = z.enum([
+  "minute",
+  "interval",
+  "fifteen-minutes",
+  "thirty-minutes",
+  "hour",
+  "day"
+]);
+
+export const calculationResolutionSchema = z.enum(["day", "month", "year"]);
+
+export const simulationResolutionSchema = z.enum(["interval", "day", "month", "year"]);
+
+export const inverterPrResolutionSchema = z.enum(["day", "month"]);
+
+export const savingsResolutionSchema = z.enum(["day", "month", "year"]);
+
+/** Date only (`YYYY-MM-DD`), calendar-validated. */
+export const dateOnlySchema = z
+  .string()
+  .refine((value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && isCalendarValid(value), {
+    message: "Must be a date in YYYY-MM-DD format."
+  });
+
+export const deviceIdsSchema = z.array(idSchema(100)).min(1).max(10);
+
+export const abbreviationsPerCallSchema = z.array(abbreviationSchema).min(1).max(5);
+
 const DAY_MS = 86_400_000;
 
 type SpanLimit = { ms: number; label: string };
 
 /** Maximum from/to span per resolution; `null` means unlimited. */
 export const MAX_SPAN: Record<string, SpanLimit | null> = {
+  minute: { ms: DAY_MS, label: "1 day" },
   interval: { ms: 31 * DAY_MS, label: "31 days" },
   "fifteen-minutes": { ms: 31 * DAY_MS, label: "31 days" },
   "thirty-minutes": { ms: 31 * DAY_MS, label: "31 days" },
@@ -179,6 +231,8 @@ export const MAX_SPAN: Record<string, SpanLimit | null> = {
 };
 
 export const BULK_MAX_SPAN: SpanLimit = { ms: DAY_MS, label: "24 hours" };
+
+export const STATUS_MAX_SPAN: SpanLimit = { ms: DAY_MS, label: "24 hours" };
 
 /**
  * Returns an error message if the from/to span exceeds `limit`, otherwise null.
