@@ -3,6 +3,7 @@ import { SystemsClient } from "./SystemsClient";
 import { MeasurementsClient } from "./MeasurementsClient";
 import { DevicesClient } from "./DevicesClient";
 import { AnalyticsClient } from "./AnalyticsClient";
+import { AlarmsClient } from "./AlarmsClient";
 import { PortfolioClient } from "./PortfolioClient";
 import { TicketsClient } from "./TicketsClient";
 import { VcomClientConfig } from "./types";
@@ -20,6 +21,7 @@ export class VcomClient {
   private devices: DevicesClient;
   private analytics: AnalyticsClient;
   private portfolio: PortfolioClient;
+  private alarms: AlarmsClient;
 
   // Systems
   public getSystems;
@@ -53,6 +55,10 @@ export class VcomClient {
   public getPortfolioAbbreviations;
   public getPortfolioMeasurements;
 
+  // Alarms
+  public getAlarms;
+  public getAlarm;
+
   // Tickets & Virtual Meters
   public getTickets;
   public createTicket;
@@ -68,6 +74,7 @@ export class VcomClient {
     this.devices = new DevicesClient(session);
     this.analytics = new AnalyticsClient(session);
     this.portfolio = new PortfolioClient(session);
+    this.alarms = new AlarmsClient(session);
 
     // Systems
     this.getSystems = this.systems.getSystems.bind(this.systems);
@@ -102,6 +109,10 @@ export class VcomClient {
     // Portfolio
     this.getPortfolioAbbreviations = this.portfolio.getPortfolioAbbreviations.bind(this.portfolio);
     this.getPortfolioMeasurements = this.portfolio.getPortfolioMeasurements.bind(this.portfolio);
+
+    // Alarms
+    this.getAlarms = this.alarms.getAlarms.bind(this.alarms);
+    this.getAlarm = this.alarms.getAlarm.bind(this.alarms);
 
     // Tickets & Virtual Meters
     this.getTickets = this.tickets.getTickets.bind(this.tickets);

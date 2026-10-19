@@ -1,4 +1,5 @@
 import { CACHE_TTL_MS } from "./cacheTtl";
+import { AlarmsClient } from "./AlarmsClient";
 import { AnalyticsClient } from "./AnalyticsClient";
 import { DevicesClient } from "./DevicesClient";
 import { HttpSession } from "./HttpSession";
@@ -774,5 +775,68 @@ describe("PortfolioClient", () => {
       { from: "2026-02-01", to: "2026-02-03" },
       {}
     );
+  });
+});
+
+describe("AlarmsClient", () => {
+  it("getAlarms maps filters to literal VCOM keys and comma-joins arrays", async () => {
+    const { get, session } = createSession([{ id: 1 }]);
+    const signal = new AbortController().signal;
+
+    const result = await new AlarmsClient(session).getAlarms(
+      {
+        systemKey: ["ABC12", "XYZ99"],
+        status: ["open", "closed"],
+        severity: ["high", "critical"],
+        alarmType: ["total-outage", "misproduction"],
+        componentType: ["inverter", "system"],
+        ticketIds: ["123", "456"],
+        createdFrom: "2026-01-01T00:00:00Z",
+        createdTo: "2026-01-31T23:59:59Z",
+        lastChangedFrom: "2026-02-01T00:00:00Z",
+        lastChangedTo: "2026-02-28T23:59:59Z",
+        startedFrom: "2026-03-01T00:00:00Z",
+        startedTo: "2026-03-31T23:59:59Z"
+      },
+      { signal }
+    );
+
+    expect(get).toHaveBeenCalledWith(
+      "/alarms",
+      {
+        systemKey: "ABC12,XYZ99",
+        status: "open,closed",
+        severity: "high,critical",
+        alarmType: "total-outage,misproduction",
+        componentType: "inverter,system",
+        ticketId: "123,456",
+        "createdAt[from]": "2026-01-01T00:00:00Z",
+        "createdAt[to]": "2026-01-31T23:59:59Z",
+        "lastChangedAt[from]": "2026-02-01T00:00:00Z",
+        "lastChangedAt[to]": "2026-02-28T23:59:59Z",
+        "startedAt[from]": "2026-03-01T00:00:00Z",
+        "startedAt[to]": "2026-03-31T23:59:59Z"
+      },
+      { signal }
+    );
+    expect(result).toEqual([{ id: 1 }]);
+  });
+
+  it("getAlarms omits unset filters", async () => {
+    const { get, session } = createSession([]);
+
+    await new AlarmsClient(session).getAlarms({});
+
+    expect(get).toHaveBeenCalledWith("/alarms", {}, {});
+    expect(Object.keys(get.mock.calls[0][1])).toEqual([]);
+  });
+
+  it("getAlarm requests the encoded alarm path", async () => {
+    const { get, session } = createSession({ id: 789 });
+
+    const result = await new AlarmsClient(session).getAlarm("789");
+
+    expect(get).toHaveBeenCalledWith("/alarms/789", {}, {});
+    expect(result).toEqual({ id: 789 });
   });
 });

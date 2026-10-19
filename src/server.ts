@@ -7,6 +7,7 @@ import { registerSystemTools } from "./tools/systems";
 import { registerMeasurementTools } from "./tools/measurements";
 import { registerDeviceTools } from "./tools/devices";
 import { registerAnalyticsTools } from "./tools/analytics";
+import { registerAlarmTools } from "./tools/alarms";
 import { registerPortfolioTools } from "./tools/portfolio";
 import { registerTicketTools } from "./tools/tickets";
 import { registerUtilityTools } from "./tools/utility";
@@ -39,6 +40,7 @@ export function createServer(
   registerDeviceTools(server, ctx, options);
   registerAnalyticsTools(server, ctx, options);
   registerPortfolioTools(server, ctx, options);
+  registerAlarmTools(server, ctx, options);
   registerTicketTools(server, ctx, options);
   registerUtilityTools(server, ctx, options);
   registerResources(server, ctx);
