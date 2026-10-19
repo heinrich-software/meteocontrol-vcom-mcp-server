@@ -24,6 +24,13 @@ export interface MeasurementResponse {
   }>;
 }
 
+export interface MeasurementPoint {
+  timestamp: string;
+  type: string;
+  value: number | null;
+  systemKey: string;
+}
+
 export interface System {
   key: string;
   name: string;

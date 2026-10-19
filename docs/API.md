@@ -47,6 +47,7 @@ Retrieve measurements for a specific system and time range.
   - `startDate` (string, required): `YYYY-MM-DD` or ISO 8601 format.
   - `endDate` (string, required): `YYYY-MM-DD` or ISO 8601 format.
   - `measurementType` (string[], required, 1-20 items): List of measurement abbreviation IDs (e.g., `["E_Z_EVU"]`).
+- **Returns**: `{ measurements: [{ timestamp, type, value, systemKey }] }`. Only data of the requested `systemKey` is returned. `value` is a number or `null` when the API reports a missing or non-numeric value.
 - **Performance**: Requests are automatically queued to respect the 1 req/sec limit.
 
 #### `get_bulk_measurements`

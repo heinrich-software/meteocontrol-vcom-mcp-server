@@ -1,5 +1,12 @@
 import { BaseClient } from "./BaseClient";
-import { MeasurementResponse } from "./types";
+import { MeasurementPoint, MeasurementResponse } from "./types";
+
+function toNumericValue(raw: unknown): number | null {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+  if (typeof raw !== "string" || raw.trim() === "") return null;
+  const parsed = Number.parseFloat(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
 
 export class MeasurementsClient extends BaseClient {
   async getAbbreviationMeasurements(params: {
@@ -22,7 +29,7 @@ export class MeasurementsClient extends BaseClient {
     startDate: string;
     endDate: string;
     measurementType: string[];
-  }) {
+  }): Promise<{ measurements: MeasurementPoint[] }> {
     // Parallelize requests using the optimized wait queue in HttpSession
     const requests = params.measurementType.map(async (type) => {
       const response = await this._get<MeasurementResponse>(
@@ -33,17 +40,17 @@ export class MeasurementsClient extends BaseClient {
       const responseData = response.data;
       if (!responseData || !Array.isArray(responseData.data)) return [];
 
-      const results = [];
+      const results: MeasurementPoint[] = [];
       for (const entry of responseData.data) {
+        if (entry.systemKey !== params.systemKey) continue;
         const measurements = entry[type];
         if (!measurements || !Array.isArray(measurements)) continue;
 
-        for (const m of measurements as Array<{ timestamp: string; value: string | number }>) {
-          const numericValue = typeof m.value === "string" ? parseFloat(m.value) : m.value;
+        for (const m of measurements as Array<{ timestamp: string; value: unknown }>) {
           results.push({
             timestamp: m.timestamp,
             type,
-            value: isNaN(numericValue as number) ? 0 : (numericValue as number),
+            value: toNumericValue(m.value),
             systemKey: entry.systemKey
           });
         }
