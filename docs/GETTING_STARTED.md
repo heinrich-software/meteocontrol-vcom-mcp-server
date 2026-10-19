@@ -77,11 +77,7 @@ Sources: [VCOM API (help center)](https://help-center.meteocontrol.com/en/vcom-c
 
 ## Step 3: Add the server to your MCP client
 
-The steps below use Claude Desktop. For other clients, use the README sections:
-
-- [Claude Code](../README.md#quick-start-claude-desktop--claude-code)
-- [OpenAI Codex CLI](../README.md#quick-start-openai-codex-cli)
-- [Google Gemini CLI](../README.md#quick-start-google-gemini-cli)
+The steps below use Claude Desktop. For other clients, see [Other MCP clients](#other-mcp-clients).
 
 1. Open the Claude Desktop configuration file:
    - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
@@ -114,22 +110,81 @@ Notes:
 - The configuration file stores the password in plain text. Protect the file (see [Security checklist](#security-checklist)).
 - Restart the client after every change to the configuration.
 
+### Other MCP clients
+
+#### Claude Code
+
+```bash
+claude mcp add meteocontrol \
+  --env METEOCONTROL_API_KEY=your_api_key_here \
+  --env METEOCONTROL_USERNAME=your_username_here \
+  --env METEOCONTROL_PASSWORD=your_password_here \
+  -- npx -y meteocontrol-vcom-mcp-server
+```
+
+#### OpenAI Codex CLI
+
+Add the server with the CLI:
+
+```bash
+codex mcp add meteocontrol \
+  --env METEOCONTROL_API_KEY=your_api_key_here \
+  --env METEOCONTROL_USERNAME=your_username_here \
+  --env METEOCONTROL_PASSWORD=your_password_here \
+  -- npx -y meteocontrol-vcom-mcp-server
+```
+
+Or edit `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.meteocontrol]
+command = "npx"
+args = ["-y", "meteocontrol-vcom-mcp-server"]
+
+[mcp_servers.meteocontrol.env]
+METEOCONTROL_API_KEY = "your_api_key_here"
+METEOCONTROL_USERNAME = "your_username_here"
+METEOCONTROL_PASSWORD = "your_password_here"
+```
+
+ChatGPT's built-in connectors support hosted (remote) MCP servers, not local stdio processes. For a local server like this one, use Codex CLI.
+
+#### Google Gemini CLI
+
+Add the server with the CLI:
+
+```bash
+gemini mcp add meteocontrol npx -y meteocontrol-vcom-mcp-server \
+  --env METEOCONTROL_API_KEY=your_api_key_here \
+  --env METEOCONTROL_USERNAME=your_username_here \
+  --env METEOCONTROL_PASSWORD=your_password_here
+```
+
+Or edit `~/.gemini/settings.json`. The format is the same as for Claude Desktop.
+
+The flags of `codex mcp add` and `gemini mcp add` can change between CLI versions. Run the command with `--help` if it does not match your version. The configuration file approach does not depend on the flags.
+
 ### Optional variables
+
+Add optional variables to the same `env` object.
 
 | Variable | Default | Effect |
 |----------|---------|--------|
 | `METEOCONTROL_ENABLE_WRITE_TOOLS` | `false` | Set to the exact text `true` to register `create_ticket` and `update_ticket`. Any other value keeps them off. |
+| `METEOCONTROL_MIN_INTERVAL_MS` | `2000` | Minimum time between API requests in ms (0 to 60000). Set it for your API plan. See [API quota and speed](#api-quota-and-speed). |
+| `METEOCONTROL_CACHE` | `true` | Set to `false` to turn off the in-memory cache for system metadata. |
+| `METEOCONTROL_CLIENT_ID`, `METEOCONTROL_CLIENT_SECRET` | public meteocontrol client | Override the OAuth client. You normally do not need them. |
 | `LOG_LEVEL` | `info` | One of `debug`, `info`, `warn`, `error`. An invalid value falls back to `info`. |
 | `ENABLE_AUDIT_LOG` | `true` | Set to `false` to turn off audit log lines. |
 
-Add optional variables to the same `env` object.
+An invalid value for `METEOCONTROL_MIN_INTERVAL_MS` or `METEOCONTROL_CACHE` produces a warning in the log and the default applies.
 
 ### Pin a version
 
 With `npx -y meteocontrol-vcom-mcp-server`, `npx` fetches the package when the client starts the server. To avoid automatic upgrades, pin the version:
 
 ```json
-"args": ["-y", "meteocontrol-vcom-mcp-server@1.4.0"]
+"args": ["-y", "meteocontrol-vcom-mcp-server@1.0.0"]
 ```
 
 ## Step 4: Check that it works
@@ -159,7 +214,8 @@ You write normal questions. The assistant picks the tools.
 Terms:
 
 - **`systemKey`**: the unique key of a system, for example `E1234`. `get_systems` returns it. You can use the system name in your question. The assistant looks up the key.
-- **Measurement abbreviation**: the short code of a measurement type, for example `E_Z_EVU` for energy. `get_abbreviations` lists all codes.
+- **Measurement abbreviation**: the short code of a measurement type, for example `E_Z_EVU` for energy. `get_abbreviations` lists the codes that exist for one system. Codes differ between systems, so the assistant asks for them per system.
+- **Resolution**: the time step of the data, for example `hour` or `day`. Longer steps allow longer date ranges. See [Date ranges](#date-ranges).
 - **Relative dates**: for "yesterday" or "last 2 days", the assistant calls `get_current_time` first. It then calculates the dates.
 
 ### Example prompts
@@ -168,14 +224,45 @@ Terms:
 |--------|------------|
 | "Show me all my systems." | `get_systems`, optionally `get_system_details` and `get_technical_data` |
 | "How much energy did system E1234 produce yesterday?" | `get_current_time`, `get_abbreviations`, `get_measurements` |
+| "Show the daily energy of system E1234 for January." | `get_abbreviations`, `get_measurements` with `resolution` `day` |
 | "When did system E1234 last send data?" | `get_last_data_input` |
 | "Are there gaps in the data of system E1234 last week?" | `get_measurements` (for gaps in a period) |
-| "What is the yield forecast for system E1234 for the next 24 hours?" | `get_forecast` |
+| "What is the power forecast for system E1234 for the next 24 hours?" | `get_current_time`, `get_forecast` |
 | "Compare the irradiance of system E1234 with satellite irradiance for last week." | `get_satellite_irradiance`, `get_measurements`, `get_abbreviations` |
-| "Which open tickets exist for system E1234?" | `get_tickets` |
+| "Which open tickets with high priority exist for system E1234?" | `get_tickets` |
 | "Show the readings of the virtual meters of system E1234 for last month." | `get_virtual_meters`, `get_virtual_meter_readings` |
 
 `get_last_data_input` shows only the time of the last data push. For gaps in a period, the assistant has to read the measurements.
+
+### Date ranges
+
+Each data tool limits how long the range between start and end may be. The limit depends on the resolution.
+
+| Resolution | `get_measurements` | `get_satellite_irradiance` |
+|------------|--------------------|----------------------------|
+| `interval` | 31 days | 31 days |
+| `fifteen-minutes`, `thirty-minutes` | 31 days | not available |
+| `hour` | 31 days | 31 days |
+| `day` | 60 days | 60 days |
+| `month` | 1 year | 1 year |
+| `year` | no limit | no limit |
+
+Other limits:
+
+- `get_bulk_measurements`: at most 24 hours.
+- `get_forecast` with `from` and `to`: at most 1 month, and future values at most 96 hours from now.
+
+A date without a time, such as `2026-02-01`, counts as 00:00:00 UTC of that day in these checks. A datetime without a UTC offset also counts as UTC. The server sends your value unchanged to VCOM.
+
+To cover all of January with the `day` resolution, use `from=2026-01-01` and `to=2026-02-01`. That range is 31 days long and fits the 60-day limit. If you use `to=2026-01-31`, the end of the range is the start of 31 January.
+
+If a range is too long, the tool returns an error and the assistant can split the request.
+
+### Tickets
+
+`get_tickets` returns the VCOM ticket fields: `id`, `systemKey`, `designation`, `description`, `summary`, `createdAt`, `lastChangedAt`, `rectifiedAt`, `status`, `priority`, `fieldService` and `severity`.
+
+You can filter by `systemKey`, `status`, `priority`, `severity`, `assignee`, and by the ranges `createdAt` and `lastChangedAt`. Known statuses are `open`, `closed`, `deleted`, `assigned` and `inProgress`. VCOM can offer customized statuses. The status filter accepts them.
 
 ### Resources
 
@@ -188,16 +275,49 @@ The full tool reference is in [API.md](API.md).
 
 ## API quota and speed
 
-- Each tool call costs at least one API call against your daily quota.
-- `get_measurements` makes one API call per measurement type.
-- The first request after a start also sends a login request.
-- The server sends at most one request per second.
-- The server retries failed reads (network errors and status 429, 500, 502, 503, 504) up to 3 attempts in total, with increasing waits. Each retry sends another request.
-- The server retries a `POST` request only on 429.
+VCOM limits the number of API calls per minute and per day. The limits depend on your API plan. The server paces its requests so that it stays within the per-minute limit.
 
-The Basic plan allows 30 calls per minute. The server's pace of one request per second is 60 per minute, which is higher. Bursts can therefore cause 429 responses. The server retries them with backoff. If you see rate-limit errors, ask for fewer measurement types or shorter date ranges.
+### Recommended request interval
 
-Size limits:
+The server waits at least `METEOCONTROL_MIN_INTERVAL_MS` milliseconds between two requests. The default is 2000 ms, which is 30 requests per minute. This matches the Basic plan. Other plans allow a shorter interval:
+
+| Plan | Calls per minute | Recommended `METEOCONTROL_MIN_INTERVAL_MS` |
+|------|-----------------:|--------------------------------------------:|
+| API 500 (Basic) | 30 | 2000 |
+| API 10 000 (Professional) | 90 | 700 |
+| API 100 000 (Premium) | 270 | 250 |
+| API 150 000 (Contact Sales) | 360 | 200 |
+
+Set the value in the `env` object of your client configuration, for example `"METEOCONTROL_MIN_INTERVAL_MS": "700"`. A shorter interval makes multi-step questions faster. A value that is too short can cause 429 responses.
+
+### What costs quota
+
+- Each tool call that reaches VCOM costs at least one API call against your daily quota.
+- `get_measurements` makes one API call per 5 measurement types. 12 types need 3 calls.
+- The login request has its own, lower limit (10 per minute according to the VCOM documentation). The server reuses the access token and renews it with the refresh token, so it logs in rarely.
+- Failed reads are retried up to 3 attempts in total, with increasing waits. Each retry sends another request. A `POST` request is retried only on 429.
+
+### Cache
+
+The server keeps some answers in memory, so repeated questions do not use quota:
+
+| Data | Tool | Kept for |
+|------|------|----------|
+| System list | `get_systems`, `vcom://systems` | 10 minutes |
+| System details | `get_system_details` | 10 minutes |
+| Technical data | `get_technical_data`, technical-data resource | 1 hour |
+| Measurement abbreviations | `get_abbreviations` | 24 hours |
+
+Measurements, forecasts, tickets and the last data input are never cached. The cache lives in the server process. It is empty after a restart. Set `METEOCONTROL_CACHE` to `false` to turn it off.
+
+### Rate-limit handling
+
+VCOM reports the remaining requests in the headers of every response. The server uses them:
+
+- When the per-minute limit is used up, the server holds back all requests until the minute window resets (at most 65 seconds). You see a delay, not an error.
+- When VCOM rejects a request because the daily quota is used up, the server does not retry. It returns this error: `Daily API quota exhausted in <tool>. It resets at <time>.` Retrying does not help before that time.
+
+### Size limits
 
 - Output over 200,000 characters is truncated. The result ends with a note.
 - Responses from the VCOM API over 20 MB are rejected.
@@ -206,8 +326,8 @@ Size limits:
 
 Two tools change data in VCOM:
 
-- `create_ticket` creates a support ticket.
-- `update_ticket` changes the status, title or description of a ticket.
+- `create_ticket` creates a ticket. It needs `systemKey` and `designation`. `createdAt` defaults to the current time. You can also set `description`, `summary`, `priority`, `status`, `assignee`, `cause`, `includeInReports` and `fieldService`.
+- `update_ticket` changes fields of an existing ticket. It needs `ticketId` and at least one field to change. Besides the fields above, it accepts `designation` and `rectifiedAt`.
 
 They are off by default. This prevents an assistant, or a prompt hidden in API data, from changing tickets by mistake.
 
@@ -222,14 +342,20 @@ MCP clients can use the tool annotations of these tools to ask for your confirma
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `Invalid MeteoControl username or password.` | The login was rejected. The username, the password or the API key is wrong, or the user is locked. | Check all three values. Test the username and password in VCOM. Check that the user is not locked. |
+| `Invalid MeteoControl username or password.` | The login was rejected. The username, the password or the API key is wrong, or the user is locked. After this error the server does not try to log in again for 60 seconds. | Check all three values. Test the username and password in VCOM. Check that the user is not locked. Restart the client after you correct the values. |
 | `Authentication failed - please check your API key in <tool>` | The API rejected the request with status 401. | Check the API key. Check that the key was not invalidated in VCOM. |
-| `Access denied - this feature may not be enabled for your API key in <tool>` | Status 403. The feature is not in your plan, or the VCOM user lacks the rights. | Check the plan and the rights of the VCOM user. |
+| `Access denied - this feature may not be enabled for your API key in <tool>` | Status 403. The feature is not in your plan, or the VCOM user lacks the rights. For `get_forecast`, the requested `category` can be above your forecast contract. | Check the plan and the rights of the VCOM user. For forecasts, leave out `category` or choose a lower one. |
 | `Resource not found - please check the IDs provided in <tool>` | Status 404. The `systemKey` or an ID is wrong, or the user cannot access the system. | Ask for the system list again. Use the exact `systemKey`. |
-| `Rate limit exceeded - please try again later in <tool>` | Status 429. A rate limit was reached. | Wait. Request fewer measurement types or shorter ranges. Compare your usage with your plan. |
+| `Daily API quota exhausted in <tool>. It resets at <time>.` | The daily call quota of your API plan is used up. | Wait until the time in the message. Use fewer or shorter queries. Consider a larger plan. |
+| `Rate limit exceeded - please try again later in <tool>` | Status 429 from the per-minute limit, after the server retried. The interval is too short for your plan. | Increase `METEOCONTROL_MIN_INTERVAL_MS`. See [Recommended request interval](#recommended-request-interval). Request fewer measurement types. |
 | `Network error: No response received from MeteoControl API in <tool>.` | No connection to the API. | Check your internet connection and any firewall or proxy. |
 | `Missing required environment variables: ...` | A credential is missing in the `env` object. | Add the named variables. Restart the client. |
 | `Invalid range: <start> must not be after <end>.` | The start date is later than the end date. | Correct the dates or ask again. |
+| `Invalid range: the maximum span for resolution "<resolution>" is <limit>.` | The date range is longer than the limit for this resolution. | Shorten the range, use a longer resolution, or ask for several smaller ranges. See [Date ranges](#date-ranges). |
+| `Invalid range: the maximum span for forecasts is 1 month.` | The forecast range is longer than 1 month. | Use a range of at most 1 month. |
+| `Forecasts are limited to 96 hours into the future.` | The end of the forecast range is more than 96 hours from now. | Use an earlier end time. |
+| `Provide both from and to, or neither.` | `get_forecast` got only one of `from` and `to`. | Give both, or none for the next 48 hours. |
+| `Provide at least one field to update.` | `update_ticket` got only a `ticketId`. | Name at least one field to change. |
 | `Date must be a valid calendar date in YYYY-MM-DD or ISO 8601 format` | The date does not exist, for example `2025-02-30`. | Use a real date. |
 | `Only letters, digits, '.', '_' and '-' are allowed.` | A `systemKey`, `ticketId` or `deviceId` contains other characters. The value `.` or `..` is also rejected. | Use the exact ID from VCOM. |
 | `Response exceeded the size limit in <tool>. Please narrow the date range or request fewer measurement types.` | The response is larger than 20 MB. | Use a shorter date range or fewer measurement types. |

@@ -42,7 +42,7 @@ New features need unit tests. Tests must not call the live API.
 - **TypeScript**: Use strict types.
 - **Zod**: Validate every tool parameter with Zod.
 - **Modularity**: Follow the existing domain split in `src/api/`.
-- **Security**: Never log API keys or other sensitive data. `sanitizeParams` (in `src/server.ts`) redacts audit log parameters. `sanitizeErrorMessage` (in `src/utils/logger.ts`) sanitizes error messages.
+- **Security**: Never log API keys or other sensitive data. `sanitizeParams` (in `src/tools/shared.ts`) redacts audit log parameters. `sanitizeErrorMessage` (in `src/utils/logger.ts`) sanitizes error messages.
 - **Logging**: Write all logs to `stderr` through the `Logger` class. `stdout` is reserved for the MCP protocol.
 - **Write tools**: A new tool that changes data must be opt-in behind `METEOCONTROL_ENABLE_WRITE_TOOLS` and must carry correct MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`).
 

@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: input
     id: version
-    attributes: { label: Package version, placeholder: "1.4.0" }
+    attributes: { label: Package version, placeholder: "1.0.0" }
     validations: { required: true }
   - type: input
     id: node
@@ -22,4 +22,4 @@ body:
     id: logs
     attributes:
       label: Sanitized logs
-      description: "⚠️ Never paste API keys, tokens, or passwords."
+      description: "Never paste API keys, tokens, or passwords."

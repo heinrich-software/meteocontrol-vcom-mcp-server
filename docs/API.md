@@ -1,14 +1,30 @@
-# API & Tool Reference
+# API and Tool Reference
 
-This document provides a detailed overview of the tools and resources exposed by the MeteoControl VCOM MCP Server.
+This document describes the tools and resources of the MeteoControl VCOM MCP Server, their arguments and limits, and how the server handles rate limits, retries and errors.
 
-> Tool list is verified against code by `src/server.test.ts`.
+> The tool list is verified against the code by `src/server.test.ts`. API facts follow the official [VCOM API v2 documentation](https://meteocontrol.github.io/vcom-api/).
 
-By default the server registers **13 read-only tools**. `create_ticket` and `update_ticket` are registered only when `METEOCONTROL_ENABLE_WRITE_TOOLS=true` (literal string `true`). Without it, these two tools do not appear in the tool list and cannot be called.
+The server registers 13 read-only tools by default. `create_ticket` and `update_ticket` are registered only when `METEOCONTROL_ENABLE_WRITE_TOOLS=true` (the exact text `true`). Without it, these two tools do not appear in the tool list and cannot be called.
 
-## 🏷️ Tool Annotations
+## Contents
 
-Every tool is registered with a human-readable title and MCP annotations. Clients can use them to decide when to ask for confirmation.
+- [Tool annotations](#tool-annotations)
+- [Input rules and output limits](#input-rules-and-output-limits)
+- [Span limits](#span-limits)
+- [Systems](#systems)
+- [Measurements](#measurements)
+- [Forecasts](#forecasts)
+- [Tickets](#tickets)
+- [Utility](#utility)
+- [Resources](#resources)
+- [Rate limits and retries](#rate-limits-and-retries)
+- [Cache](#cache)
+- [Errors](#errors)
+- [Configuration](#configuration)
+
+## Tool annotations
+
+Every tool has a title and MCP annotations. Clients can use them to decide when to ask for confirmation.
 
 | Tool | Title | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
 |------|-------|:---:|:---:|:---:|:---:|
@@ -17,11 +33,11 @@ Every tool is registered with a human-readable title and MCP annotations. Client
 | `get_technical_data` | Get technical data | true | - | - | true |
 | `get_last_data_input` | Get last data input | true | - | - | true |
 | `get_virtual_meters` | List virtual meters | true | - | - | true |
+| `get_virtual_meter_readings` | Get virtual meter readings | true | - | - | true |
+| `get_abbreviations` | List measurement abbreviations | true | - | - | true |
 | `get_measurements` | Get measurements | true | - | - | true |
 | `get_bulk_measurements` | Get bulk measurements | true | - | - | true |
 | `get_satellite_irradiance` | Get satellite irradiance | true | - | - | true |
-| `get_virtual_meter_readings` | Get virtual meter readings | true | - | - | true |
-| `get_abbreviations` | List measurement abbreviations | true | - | - | true |
 | `get_forecast` | Get yield forecast | true | - | - | true |
 | `get_tickets` | List tickets | true | - | - | true |
 | `get_current_time` | Get current UTC time | true | - | - | false |
@@ -30,168 +46,308 @@ Every tool is registered with a human-readable title and MCP annotations. Client
 
 `-` means the hint is not set. `get_current_time` is the only tool that does not call the VCOM API (`openWorldHint: false`).
 
-## 📏 Input Rules and Output Limits
+## Input rules and output limits
 
-- **Dates**: `YYYY-MM-DD` or ISO 8601 (`YYYY-MM-DDTHH:mm:ss`, optional milliseconds, optional `Z` or `±HH:mm` offset). Values must be real calendar dates. `2025-02-30`, month 13, hour 24, and invalid offsets are rejected.
-- **Range rule**: where a tool takes a start and an end (`startDate`/`endDate`, `from`/`to`), the start must not be after the end. Otherwise the tool returns an error: `Invalid range: <start> must not be after <end>.` Datetimes without an offset are treated as UTC for this check. For `get_virtual_meter_readings`, the check applies only when both `from` and `to` are set.
+- **Dates**: `YYYY-MM-DD` or ISO 8601 (`YYYY-MM-DDTHH:mm:ss`, optional milliseconds, optional `Z` or `±HH:mm` offset). Values must be real calendar dates. `2025-02-30`, month 13, hour 24 and invalid offsets are rejected. The server sends the value unchanged to VCOM.
+- **Date-only values and UTC**: In range and span checks, a date-only value counts as 00:00:00 UTC of that day. A datetime without an offset also counts as UTC. To cover a whole month, set `to` to the first day of the next month. Example: `from=2026-01-01`, `to=2026-02-01` with `resolution=day` covers January and spans 31 days.
+- **Range rule**: Where a tool takes a start and an end (`startDate`/`endDate`, `from`/`to`, `createdFrom`/`createdTo`, `lastChangedFrom`/`lastChangedTo`), the start must not be after the end. Otherwise the tool returns `Invalid range: <start> must not be after <end>.` For optional ranges, the check applies only when both values are set.
+- **Span limits**: Tools with a resolution also limit the length of the range. See [Span limits](#span-limits).
+- **ID characters**: `systemKey`, `ticketId`, `deviceId` and the entries of `deviceIds` (1-100 characters) may contain only letters, digits, `.`, `_` and `-`. The values `.` and `..` are rejected. Measurement abbreviations are not affected.
 - **Output cap**: Tool results and resource contents are capped at 200,000 characters. A longer result is cut at that length and ends with this note: `[Truncated: response exceeded 200000 characters. Narrow the date range or request fewer measurement types.]` The truncated JSON is no longer valid JSON. Narrow the range and call the tool again.
-- **Response size limit**: A response from the VCOM API larger than 20,000,000 bytes is rejected (client option `maxResponseBytes`) and is not retried. The tool returns an error: `Response exceeded the size limit in <tool>. Please narrow the date range or request fewer measurement types.`
-- **ID characters**: `systemKey`, `ticketId` and `deviceId` (1-100 characters) may contain only letters, digits, `.`, `_` and `-`. The values `.` and `..` are rejected. Measurement type IDs are not affected.
-- **Resource MIME type**: Resources are served as `application/json`. If the 200,000 character cap truncates a resource, it is served as `text/plain`.
+- **Response size limit**: A response from the VCOM API larger than 20,000,000 bytes is rejected and is not retried. The tool returns `Response exceeded the size limit in <tool>. Please narrow the date range or request fewer measurement types.`
+- **Resource MIME type**: Resources are served as `application/json`. If the output cap truncates a resource, it is served as `text/plain`.
 
-## 🛠️ MCP Tools
+## Span limits
 
-### Systems
-Tools for exploring and retrieving information about solar PV systems.
+The maximum time between `from` and `to` depends on the resolution. These limits come from the VCOM API. The server checks them before the request and returns `Invalid range: the maximum span for resolution "<resolution>" is <limit>.` A range exactly as long as the limit is accepted.
 
-#### `get_systems`
-Retrieves a list of all systems the configured VCOM user can access.
+| Resolution | `get_measurements` | `get_satellite_irradiance` |
+|------------|--------------------|----------------------------|
+| `interval` | 31 days | 31 days |
+| `fifteen-minutes` | 31 days | not available |
+| `thirty-minutes` | 31 days | not available |
+| `hour` | 31 days | 31 days |
+| `day` | 60 days | 60 days |
+| `month` | 1 year (366 days) | 1 year (366 days) |
+| `year` | no limit | no limit |
+
+Other limits:
+
+| Tool | Limit |
+|------|-------|
+| `get_bulk_measurements` | At most 24 hours between `from` and `to`, for every resolution. |
+| `get_forecast` (with `from` and `to`) | At most 1 month between `from` and `to` (checked as 31 days). `to` at most 96 hours after the current time. |
+
+## Systems
+
+Every tool in this section returns the VCOM response as JSON.
+
+### `get_systems`
+
+List all systems the configured VCOM user can access. The result contains the `systemKey` values that other tools need.
+
 - **Arguments**: none.
-- **Returns**: Array of system objects.
+- **Endpoint**: `GET /systems`
+- **Cache**: 10 minutes.
 
-#### `get_system_details`
-Get detailed information for a specific system.
+### `get_system_details`
+
+Get detailed information for one system.
+
+- **Arguments**: `systemKey` (string, required, 1-100 characters).
+- **Endpoint**: `GET /systems/{systemKey}`
+- **Cache**: 10 minutes.
+
+### `get_technical_data`
+
+Get technical data of a system. According to the VCOM documentation this includes nominal power (kWp), site area, panels, inverters and system configurations.
+
+- **Arguments**: `systemKey` (string, required).
+- **Endpoint**: `GET /systems/{systemKey}/technical-data`
+- **Cache**: 1 hour.
+
+### `get_last_data_input`
+
+Get the time when the system last received data.
+
+- **Arguments**: `systemKey` (string, required).
+- **Endpoint**: `GET /systems/{systemKey}/technical-data/last-data-input`
+- **Cache**: none.
+
+### `get_virtual_meters`
+
+List the virtual meters of a system.
+
+- **Arguments**: `systemKey` (string, required).
+- **Endpoint**: `GET /systems/{systemKey}/virtual-meters`
+
+### `get_virtual_meter_readings`
+
+Get readings of one virtual meter.
+
 - **Arguments**:
-  - `systemKey` (string, required, 1-100 chars): The unique key of the system.
+  - `systemKey` (string, required).
+  - `deviceId` (string, required, 1-100 characters): ID of the virtual meter.
+  - `from` (string, optional): start date or datetime.
+  - `to` (string, optional): end date or datetime.
+  - `type` (string, optional): `all`, `auto` or `manual`. VCOM defaults to `all`.
+- **Endpoint**: `GET /systems/{systemKey}/virtual-meters/{deviceId}/readings`
+- **Notes**: No span limit applies. Without `from` and `to`, VCOM decides which readings it returns.
 
-#### `get_technical_data`
-Get technical metadata for a system (serial numbers, labels, hardware info).
+## Measurements
+
+### `get_abbreviations`
+
+List the measurement abbreviations (types) that exist for one system. Use them as `measurementType` in `get_measurements` and as `abbreviations` in `get_bulk_measurements`.
+
+- **Arguments**: `systemKey` (string, required).
+- **Endpoint**: `GET /systems/{systemKey}/basics/abbreviations`
+- **Cache**: 24 hours.
+
+### `get_measurements`
+
+Get measurements of one system for a time range.
+
 - **Arguments**:
-  - `systemKey` (string, required, 1-100 chars)
-- **Returns**: Technical data including address, peak power, and commissioning date.
+  - `systemKey` (string, required).
+  - `startDate` (string, required): start date or datetime.
+  - `endDate` (string, required): end date or datetime.
+  - `measurementType` (string[], required, 1-20 items of 1-50 characters): measurement abbreviations, for example `["E_Z_EVU"]`. Duplicates are removed.
+  - `resolution` (string, optional): `interval`, `fifteen-minutes`, `thirty-minutes`, `hour`, `day`, `month` or `year`. Default `interval`. See [Span limits](#span-limits).
+- **Returns**: `{ "measurements": [{ "timestamp", "type", "value", "systemKey" }] }`. `value` is a number, or `null` when VCOM reports a missing or non-numeric value. A type without data in the response produces no entries.
+- **Endpoint**: `GET /systems/{systemKey}/basics/abbreviations/{abbreviations}/measurements`
+- **API calls**: One call per 5 types, because the endpoint accepts at most 5 abbreviations. 12 types need 3 calls. The calls run through the shared throttle. If one call fails, the tool returns an error and no partial result.
 
-#### `get_last_data_input`
-Check when the last data was received for a system.
+### `get_bulk_measurements`
+
+Get bulk measurements of one system for a range of at most 24 hours, optionally filtered by abbreviations and devices.
+
 - **Arguments**:
-  - `systemKey` (string, required, 1-100 chars)
+  - `systemKey` (string, required).
+  - `from` (string, required): start date or datetime.
+  - `to` (string, required): end date or datetime, at most 24 hours after `from`.
+  - `resolution` (string, optional): `interval`, `fifteen-minutes`, `thirty-minutes`, `hour` or `day`. Default `interval`.
+  - `abbreviations` (string[], optional, 1-20 items): return only these abbreviations.
+  - `deviceIds` (string[], optional, 1-50 items): return only these devices.
+- **Endpoint**: `GET /systems/{systemKey}/bulk/measurements`
+- **Notes**: The response is JSON. The `minute` resolution and the CSV format are not offered.
 
-#### `get_virtual_meters`
-Get virtual meters for a system.
+### `get_satellite_irradiance`
+
+Get satellite-based irradiance data for a system.
+
 - **Arguments**:
-  - `systemKey` (string, required, 1-100 chars)
+  - `systemKey` (string, required).
+  - `from` (string, required): start date or datetime.
+  - `to` (string, required): end date or datetime.
+  - `resolution` (string, optional): `interval`, `hour`, `day`, `month` or `year`. Default `hour`. See [Span limits](#span-limits).
+- **Endpoint**: `GET /systems/{systemKey}/satellite/irradiance`
 
----
+## Forecasts
 
-### Measurements
-Tools for retrieving historical and real-time performance data.
+### `get_forecast`
 
-#### `get_measurements`
-Retrieve measurements for a specific system and time range.
+Get the power forecast of a system.
+
 - **Arguments**:
-  - `systemKey` (string, required, 1-100 chars)
-  - `startDate` (string, required): `YYYY-MM-DD` or ISO 8601 format.
-  - `endDate` (string, required): `YYYY-MM-DD` or ISO 8601 format.
-  - `measurementType` (string[], required, 1-20 items): List of measurement abbreviation IDs (e.g., `["E_Z_EVU"]`).
-- **Returns**: `{ measurements: [{ timestamp, type, value, systemKey }] }`. Only data of the requested `systemKey` is returned. `value` is a number, or `null` when the API reports a missing or non-numeric value.
-- **Range rule**: `startDate` must not be after `endDate`.
-- **Performance**: Requests are automatically queued to respect the 1 req/sec limit.
+  - `systemKey` (string, required).
+  - `from` (string, optional): start date or datetime.
+  - `to` (string, optional): end date or datetime.
+  - `resolution` (string, optional): `fifteen-minutes`, `thirty-minutes` or `hour`. Default `fifteen-minutes`.
+  - `category` (string, optional): `dayAhead`, `intraday` or `intradayOptimized`. Default is the contract category of the system. A category above the contract category returns HTTP 403.
+- **Rules**:
+  - Give both `from` and `to`, or neither. Otherwise: `Provide both from and to, or neither.`
+  - Without `from` and `to`, VCOM returns the forecast from now to now plus 48 hours.
+  - With `from` and `to`, the range is at most 1 month, and `to` is at most 96 hours after the current time. Errors: `Invalid range: the maximum span for forecasts is 1 month.` and `Forecasts are limited to 96 hours into the future.`
+- **Endpoint**: `GET /systems/{systemKey}/forecasts/forecast`
+- **Notes**: The deprecated VCOM parameter `hours_into_future` is not offered. The response is JSON. The time zone is the VCOM default (the system time zone).
 
-#### `get_bulk_measurements`
-Retrieve bulk measurements for a system and time range. `from` must not be after `to`.
+## Tickets
+
+### `get_tickets`
+
+List VCOM tickets. All arguments are optional. Arrays match any of the given values. The server joins array values with commas.
+
 - **Arguments**:
-  - `systemKey` (string, required, 1-100 chars)
-  - `from` (string, required): `YYYY-MM-DD` or ISO 8601 format.
-  - `to` (string, required): `YYYY-MM-DD` or ISO 8601 format.
+  - `systemKey` (string): only tickets of this system.
+  - `status` (string[], each 1-50 characters): for example `open`, `closed`, `deleted`, `assigned`, `inProgress`. Custom statuses are accepted.
+  - `priority` (string[]): `low`, `normal`, `high` or `urgent`.
+  - `severity` (string[]): `normal`, `high` or `critical`.
+  - `assignee` (string, 1-100 characters): username of the assignee.
+  - `createdFrom`, `createdTo` (string): range for `createdAt`.
+  - `lastChangedFrom`, `lastChangedTo` (string): range for `lastChangedAt`.
+- **Returns**: The VCOM ticket objects with the fields `id`, `systemKey`, `designation`, `description`, `summary`, `createdAt`, `lastChangedAt`, `rectifiedAt`, `status`, `priority`, `fieldService` and `severity`.
+- **Endpoint**: `GET /tickets`
 
-#### `get_satellite_irradiance`
-Get satellite-based irradiance data for a system. Useful for performance analysis. `from` must not be after `to`.
+### `create_ticket`
+
+Create a ticket. **Opt-in write tool.** It is not idempotent. The request is not retried after a timeout or a 5xx response, only after a 429, so a ticket is not created twice.
+
 - **Arguments**:
-  - `systemKey` (string, required, 1-100 chars)
-  - `from` (string, required): `YYYY-MM-DD` or ISO 8601 format.
-  - `to` (string, required): `YYYY-MM-DD` or ISO 8601 format.
-  - `resolution` (string, optional): One of `15min`, `hour`, `day`, `month`, `year`.
+  - `systemKey` (string, required).
+  - `designation` (string, required, 1-255 characters): title of the ticket.
+  - `createdAt` (string, optional): creation date. Default is the current time.
+  - `description` (string, optional, up to 5000 characters).
+  - `summary` (string, optional, up to 5000 characters).
+  - `priority` (string, optional): `low`, `normal`, `high` or `urgent`.
+  - `status` (string, optional): `open`, `closed`, `assigned` or `inProgress`.
+  - `assignee` (string, optional, 1-100 characters): username.
+  - `cause` (string, optional, 1-255 characters): must be a cause known to VCOM.
+  - `includeInReports` (string, optional): `no`, `detail` or `summary`.
+  - `fieldService` (boolean, optional): whether a field service visit is needed.
+- **Returns**: The VCOM response, which contains the new `ticketId`.
+- **Endpoint**: `POST /tickets`
 
-#### `get_virtual_meter_readings`
-Get readings for a specific virtual meter.
+### `update_ticket`
+
+Update fields of an existing ticket. **Opt-in write tool.** Only the fields you give are changed. The annotations mark it as destructive (it overwrites fields) and idempotent.
+
 - **Arguments**:
-  - `systemKey` (string, required, 1-100 chars)
-  - `deviceId` (string, required, 1-100 chars): The ID of the virtual meter.
-  - `from` (string, optional): `YYYY-MM-DD` or ISO 8601 format.
-  - `to` (string, optional): `YYYY-MM-DD` or ISO 8601 format.
-  - `type` (string, optional): One of `all`, `auto`, `manual`.
+  - `ticketId` (string, required, 1-100 characters).
+  - `designation` (string, optional, 1-255 characters).
+  - `rectifiedAt` (string, optional): date the problem was rectified.
+  - `description`, `summary`, `priority`, `status`, `assignee`, `cause`, `includeInReports`, `fieldService`: as in `create_ticket`.
+- **Rule**: Give at least one field besides `ticketId`. Otherwise: `Provide at least one field to update.`
+- **Returns**: `{ "ticketId": "<id>", "updated": true }`
+- **Endpoint**: `PATCH /tickets/{ticketId}`
 
-#### `get_abbreviations`
-List available measurement abbreviations/types.
+## Utility
+
+### `get_current_time`
+
+Return the current UTC time. Use it to calculate start and end dates for relative ranges such as "last 2 days".
+
 - **Arguments**: none.
+- **Returns**: Text of the form `The current UTC time is: <ISO 8601>`. No API call is made.
 
----
+## Resources
 
-### Forecasts
+| URI | Content |
+|-----|---------|
+| `vcom://systems` | The list of all systems (JSON). Cached like `get_systems`. |
+| `vcom://systems/{systemKey}/technical-data` | The technical data of one system (JSON). `systemKey` follows the ID rules above. Cached like `get_technical_data`. |
 
-#### `get_forecast`
-Get yield forecast for a system.
-- **Arguments**:
-  - `systemKey` (string, required, 1-100 chars)
-  - `hoursIntoFuture` (number, optional, integer, 0-168): Hours into the future to forecast.
+Resource contents use the same output cap and truncation note as tool results.
 
----
+## Rate limits and retries
 
-### Tickets
-Tools for maintenance and ticketing management.
+VCOM limits requests per minute and per day, depending on the API plan. Every response carries the headers `X-RateLimit-Remaining-Minute`, `X-RateLimit-Reset-Minute`, `X-RateLimit-Remaining-Day` and `X-RateLimit-Reset-Day`.
 
-#### `get_tickets`
-List support tickets for a specific system or general.
-- **Arguments**:
-  - `systemKey` (string, optional, 1-100 chars)
-  - `status` (string, optional, max 50 chars): e.g., `open`, `closed`.
-  - `limit` (number, optional, integer, 1-1000): Max number of items to return.
+**Pacing.** All requests share one queue. A request starts at least `METEOCONTROL_MIN_INTERVAL_MS` (default 2000 ms) after the previous one started. Set the value for your plan. Recommended values:
 
-#### `create_ticket`
-Create a new support ticket. **Opt-in write tool**: registered only when `METEOCONTROL_ENABLE_WRITE_TOOLS=true`. Not idempotent. The request is never retried after a timeout or 5xx response (only after 429), so a ticket is not created twice.
-- **Arguments**:
-  - `systemKey` (string, required, 1-100 chars)
-  - `title` (string, required, 1-255 chars)
-  - `description` (string, required, 1-5000 chars)
-  - `priority` (string, optional): One of `low`, `normal`, `high`, `critical`.
+| Plan | Calls per minute | Calls per day | `METEOCONTROL_MIN_INTERVAL_MS` |
+|------|-----------------:|--------------:|-------------------------------:|
+| API 500 (Basic) | 30 | 500 | 2000 |
+| API 10 000 (Professional) | 90 | 10,000 | 700 |
+| API 100 000 (Premium) | 270 | 100,000 | 250 |
+| API 150 000 (Contact Sales) | 360 | 150,000 | 200 |
 
-#### `update_ticket`
-Update an existing support ticket. **Opt-in write tool**: registered only when `METEOCONTROL_ENABLE_WRITE_TOOLS=true`. Annotated as destructive (it overwrites fields) and idempotent.
-- **Arguments**:
-  - `ticketId` (string, required, 1-100 chars): The ID of the ticket to update.
-  - `status` (string, optional, max 50 chars)
-  - `title` (string, optional, 1-255 chars)
-  - `description` (string, optional, 1-5000 chars)
+**Minute window.** When a response reports `X-RateLimit-Remaining-Minute: 0`, no request starts before `X-RateLimit-Reset-Minute`. Requests that are already queued wait too. The wait is capped at 65 seconds. A 429 response is treated the same way.
 
----
+**Daily quota.** When a 429 response reports `X-RateLimit-Remaining-Day: 0`, the request fails at once and is not retried. The tool returns `Error in <tool>: Daily API quota exhausted in <tool>. It resets at <time>.` The time is the value of `X-RateLimit-Reset-Day`. If the header is missing, the text is `It resets at the start of the next quota day.`
 
-### Utility
+**Retry policy.** Each request is tried up to 3 times in total.
 
-#### `get_current_time`
-Returns the current UTC time. Use this to calculate start and end dates when the user asks for relative time ranges (e.g., "last 2 days").
-- **Arguments**: none.
+| Method | Retried on |
+|--------|------------|
+| `GET`, `PATCH` | Network errors and status 429, 500, 502, 503, 504. |
+| `POST` | Status 429 only. |
 
----
+The wait before a retry is `1000 ms * 2^(attempt-1)` with plus or minus 25% jitter, at most 30 seconds. After a 429 with rate-limit headers, the retry waits for the minute reset instead. A response over the size limit is never retried.
 
-## 📂 MCP Resources
+**Login.** The server logs in with the OAuth client documented by meteocontrol and keeps the access token. It renews the token with the refresh token before it expires (60 seconds margin). If a request gets a 401, the server fetches a new token and repeats the request once. After an `Invalid MeteoControl username or password.` error, the server does not try to log in again for 60 seconds. Login requests are not paced by the queue.
 
-### `vcom://systems`
-The full list of all systems the configured VCOM user can access (JSON).
+## Cache
 
-### `vcom://systems/{systemKey}/technical-data`
-Direct access to the technical specification of a specific system (JSON). Useful for agents to understand system capacity and location quickly. `systemKey` must be 1-100 characters.
+The server caches some GET responses in memory. A cache entry is shared by all callers, and parallel identical requests share one API call. Failed requests are not cached.
 
-Resource contents use the same 200,000 character cap and truncation note as tool results.
+| Endpoint group | TTL |
+|----------------|-----|
+| Systems list | 10 minutes |
+| System details | 10 minutes |
+| Technical data | 1 hour |
+| Measurement abbreviations | 24 hours |
 
----
+Measurements, bulk measurements, satellite irradiance, forecasts, tickets, virtual meters and the last data input are not cached. Set `METEOCONTROL_CACHE=false` to turn the cache off. The cache is empty after a restart.
 
-## ⚙️ Configuration Parameters
+## Errors
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `METEOCONTROL_API_KEY` | Env | - | Required. Your VCOM API key. |
-| `METEOCONTROL_USERNAME` | Env | - | Required. Your VCOM portal username. |
-| `METEOCONTROL_PASSWORD` | Env | - | Required. Your VCOM portal password. |
-| `METEOCONTROL_ENABLE_WRITE_TOOLS` | Env | `false` | Set to `true` to register `create_ticket` and `update_ticket`. Any other value keeps them off. |
-| `LOG_LEVEL` | Env | `info` | Logging verbosity (`debug`, `info`, `warn`, `error`). Invalid values fall back to `info`. |
-| `ENABLE_AUDIT_LOG` | Env | `true` | Audit logging of all tool and resource calls. Set to `false` to disable. |
+A failed tool call returns an MCP result with `isError: true` and the text `Error in <tool>: <message>`. The server maps API errors to fixed texts and never passes raw API messages to the model.
 
-Client options of `VcomClient` (programmatic use, not environment variables):
+| Cause | Message |
+|-------|---------|
+| HTTP 400 | `Bad request - please check your parameters in <tool>` |
+| HTTP 401 | `Authentication failed - please check your API key in <tool>` |
+| HTTP 403 | `Access denied - this feature may not be enabled for your API key in <tool>` |
+| HTTP 404 | `Resource not found - please check the IDs provided in <tool>` |
+| HTTP 429 | `Rate limit exceeded - please try again later in <tool>` |
+| HTTP 500 | `Server error - please try again later in <tool>` |
+| HTTP 502, 503 | `Service temporarily unavailable in <tool>` |
+| HTTP 504 | `Request timeout - please try again in <tool>` |
+| Other HTTP status | `API error (<status>) in <tool>` |
+| Daily quota used up | `Daily API quota exhausted in <tool>. It resets at <time>.` |
+| Login rejected | `Invalid MeteoControl username or password.` |
+| No response | `Network error: No response received from MeteoControl API in <tool>.` |
+| Response too large | `Response exceeded the size limit in <tool>. Please narrow the date range or request fewer measurement types.` |
+| Missing credentials | `Missing required environment variables: <names>.` with hints |
 
-| Option | Default | Description |
-|--------|---------|-------------|
-| `minInterval` | 2000 | Minimum time between request starts (ms). |
-| `timeout` | 30000 | Request timeout (ms). Also applies to the login request. |
-| `maxRetries` | 3 | Max attempts per request, including the first one. |
-| `retryBaseDelay` | 1000 | Base delay for exponential backoff (ms). |
-| `retryStatusCodes` | `[429, 500, 502, 503, 504]` | Status codes retried for `GET` and `PATCH`. `POST` is retried on 429 regardless of this list, because a 429 means the request was not processed. |
-| `maxResponseBytes` | 20000000 | Maximum response size (bytes). |
+Validation errors (dates, enums, ID characters, ranges and spans) are returned before any API call.
+
+## Configuration
+
+All settings are environment variables.
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `METEOCONTROL_API_KEY` | Yes | - | VCOM API key. |
+| `METEOCONTROL_USERNAME` | Yes | - | VCOM username. |
+| `METEOCONTROL_PASSWORD` | Yes | - | VCOM password. |
+| `METEOCONTROL_ENABLE_WRITE_TOOLS` | No | `false` | `true` registers `create_ticket` and `update_ticket`. Any other value keeps them off and logs a warning. |
+| `METEOCONTROL_MIN_INTERVAL_MS` | No | `2000` | Minimum time between request starts in ms. Integer from 0 to 60000. An invalid value logs a warning and the default applies. |
+| `METEOCONTROL_CACHE` | No | `true` | `false` turns the cache off. Any other value except `true` logs a warning and keeps the cache on. |
+| `METEOCONTROL_CLIENT_ID` | No | `vcom-api` | OAuth client ID. |
+| `METEOCONTROL_CLIENT_SECRET` | No | public secret from the VCOM documentation | OAuth client secret. |
+| `LOG_LEVEL` | No | `info` | `debug`, `info`, `warn` or `error`. An invalid value falls back to `info`. |
+| `ENABLE_AUDIT_LOG` | No | `true` | `false` turns off audit log lines on stderr. |
+
+Fixed values (not configurable through environment variables): request timeout 30 seconds, 3 attempts per request, response size limit 20,000,000 bytes, output cap 200,000 characters.

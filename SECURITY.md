@@ -4,10 +4,9 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 1.4.x   | ✅        |
-| < 1.4   | ❌        |
+| 1.x     | ✅        |
 
-Versions before 1.4 are not supported. They can create duplicate tickets when a `POST` is retried after a timeout, and they expose the ticket write tools by default.
+Security fixes are released for the latest 1.x version.
 
 ## Reporting a Vulnerability
 
@@ -33,7 +32,9 @@ The server runs locally over stdio and sends requests to the meteocontrol VCOM A
 - **Prompt injection via API data**: Ticket texts, system labels and other values returned by VCOM are passed to the LLM unchanged. They can contain instructions aimed at the model. Mitigation: the server registers only read-only tools by default, so injected instructions cannot change data in VCOM. Tool annotations let clients ask for confirmation.
 - **Write tools are opt-in**: `create_ticket` and `update_ticket` are registered only when `METEOCONTROL_ENABLE_WRITE_TOOLS=true`. Enable them only if you accept that the LLM can create and modify tickets with your VCOM account.
 - **Credentials only via environment**: `METEOCONTROL_API_KEY`, `METEOCONTROL_USERNAME` and `METEOCONTROL_PASSWORD` come from the process environment (or a local `.env` file). They are not accepted as tool arguments, and there are no default or placeholder credentials. Missing credentials produce an error that names only the variable.
+- **OAuth client**: The server logs in with the public OAuth client `vcom-api` that meteocontrol documents. Its client secret is public. It identifies the API client and is not a user secret. It is contained in the source code on purpose. `METEOCONTROL_CLIENT_ID` and `METEOCONTROL_CLIENT_SECRET` can override it. The access token and refresh token stay in process memory. They are not written to disk or to logs.
 - **Logs on stderr with redaction**: All logs go to stderr. Stdout carries only MCP protocol messages. Error messages are sanitized: local file paths are removed, stack traces are dropped, and API errors map to fixed messages per HTTP status. Audit entries redact parameters whose names contain `key` or `secret` and truncate long strings. Audit logging can be turned off with `ENABLE_AUDIT_LOG=false`.
 - **Input validation**: Tool arguments are validated with Zod (lengths, enums, calendar-valid dates, `from <= to`) before any API call. IDs that become URL path segments (`systemKey`, `ticketId`, `deviceId`) accept only letters, digits, `.`, `_` and `-`, and never `.` or `..`.
-- **Resource exhaustion**: Regular requests and their retries are throttled to 1 per second (login requests and the single replay after a 401 are not throttled). Requests have a 30-second timeout and a bounded number of retries. API responses above 20,000,000 bytes are rejected, and tool output is capped at 200,000 characters.
+- **Resource exhaustion**: Regular requests and their retries are paced by a minimum interval (default 2000 ms, `METEOCONTROL_MIN_INTERVAL_MS`). Login requests and the single replay after a 401 are not paced. The server reads the `X-RateLimit-*` headers: a used-up minute window holds back all requests until the reset, and an exhausted daily quota stops requests and reports the reset time. After a rejected login, the server waits 60 seconds before it tries again, so wrong credentials do not cause a stream of login requests. Requests have a 30-second timeout and at most 3 attempts. API responses above 20,000,000 bytes are rejected, and tool output is capped at 200,000 characters.
+- **Cache**: System metadata (systems, system details, technical data, abbreviations) is cached in process memory for 10 minutes to 24 hours. The cache holds API responses only, is not written to disk, and is empty after a restart. `METEOCONTROL_CACHE=false` turns it off. Data that VCOM changes during the TTL can be out of date.
 - **Out of scope**: Compromise of the host or of the MCP client, theft of the `.env` file, and vulnerabilities in the VCOM API itself.

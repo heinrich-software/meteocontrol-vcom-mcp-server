@@ -616,7 +616,7 @@ describe("MCP server", () => {
       });
     });
 
-    test("works without from/to and rejects hoursIntoFuture and bad enums", async () => {
+    test("works without from/to and rejects an invalid resolution and category", async () => {
       const getForecast = jest.fn().mockResolvedValue({ data: [] });
       const client = await setup({ getForecast });
       const ok = await client.callTool({

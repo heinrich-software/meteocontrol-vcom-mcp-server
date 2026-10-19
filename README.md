@@ -1,6 +1,6 @@
 # MeteoControl VCOM MCP Server
 
-A Model Context Protocol (MCP) server for the meteocontrol VCOM API. This server enables LLMs (like Claude) to interact with your meteocontrol VCOM systems, retrieve energy measurements, read tickets, and check system health. Ticket creation and updates are available as opt-in write tools.
+A Model Context Protocol (MCP) server for the meteocontrol VCOM Cloud API. It lets an AI assistant such as Claude read your VCOM data: systems, measurements, forecasts, satellite irradiance, tickets and virtual meters. The server is read-only by default. Ticket writes are opt-in.
 
 [![CI](https://github.com/heinrich-software/meteocontrol-vcom-mcp-server/actions/workflows/ci.yml/badge.svg)](https://github.com/heinrich-software/meteocontrol-vcom-mcp-server/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/meteocontrol-vcom-mcp-server)](https://www.npmjs.com/package/meteocontrol-vcom-mcp-server)
@@ -8,320 +8,128 @@ A Model Context Protocol (MCP) server for the meteocontrol VCOM API. This server
 
 > This is an independent community project. It is not affiliated with or endorsed by meteocontrol GmbH. "meteocontrol" and "VCOM" are trademarks of their owner.
 
-**New to this?** Read the [Getting Started guide](docs/GETTING_STARTED.md). It explains how to get VCOM API access, install Node.js, connect your MCP client and fix common errors.
+New to VCOM API access, Node.js or MCP? Read the [Getting Started guide](docs/GETTING_STARTED.md).
 
-## Features
+## Quick start
 
-- **Systems**: List assigned systems and retrieve technical metadata (serial numbers, labels).
-- **Measurements**: Fetch energy, power, and other data (standard or bulk retrieval).
-- **Forecasts**: Access yield forecasts for your systems.
-- **Tickets**: List support tickets. Creating and updating tickets is disabled by default and must be enabled explicitly (see [Write tools](#write-tools-opt-in)).
-- **Virtual Meters**: Access virtual meter configurations and readings.
+You need a VCOM API key, the username and password of a VCOM user, and Node.js 20 or newer. See [Getting Started, Step 1](docs/GETTING_STARTED.md#step-1-get-vcom-api-access) for how to get them.
 
-### Security & Reliability
+Add the server to the `mcpServers` object of your Claude Desktop configuration:
 
-- **Read-only by default**: `create_ticket` and `update_ticket` are only registered when `METEOCONTROL_ENABLE_WRITE_TOOLS=true`. All tools carry MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) so clients can decide when to ask for confirmation.
-- **Input Validation**: Zod schema validation for all tool parameters
-  - Dates must be calendar-valid `YYYY-MM-DD` or ISO 8601 values (for example, `2025-02-30` is rejected; UTC offsets are validated)
-  - Date ranges must satisfy `from <= to`. Datetimes without an offset are treated as UTC.
-  - Range limits for pagination and string length constraints for user inputs
-- **Output Cap**: Tool and resource output is capped at 200,000 characters. Longer output is cut and ends with a truncation note.
-- **Error Sanitization**: Prevents information disclosure in error messages
-  - File paths are redacted and messages are length-limited
-  - API errors are mapped to whitelisted messages per HTTP status code
-- **Single HTTP Session**: One login, one throttle (1 request per second) and one retry policy for all API calls.
-- **Retry Logic**: Automatic retry with exponential backoff and jitter
-  - `GET` and `PATCH` are retried on network errors and on status codes 429, 500, 502, 503, 504
-  - `POST` is retried only on 429, so a ticket is not created twice after a timeout
-- **Request Timeout and Size Limit**: 30-second timeout per request. Responses larger than 20,000,000 bytes are rejected.
-- **Structured Logging**: JSON-formatted logs to stderr, never to stdout
-- **Audit Logging**: Tool and resource access tracking (enabled by default, disable with `ENABLE_AUDIT_LOG=false`)
+- macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
+- Windows: `%APPDATA%\Claude\claude_desktop_config.json`
+
+```json
+{
+  "mcpServers": {
+    "meteocontrol": {
+      "command": "npx",
+      "args": ["-y", "meteocontrol-vcom-mcp-server"],
+      "env": {
+        "METEOCONTROL_API_KEY": "your_api_key_here",
+        "METEOCONTROL_USERNAME": "your_username_here",
+        "METEOCONTROL_PASSWORD": "your_password_here"
+      }
+    }
+  }
+}
+```
+
+Restart the client and ask: "List my meteocontrol systems."
+
+Setup for other clients:
+
+- [Claude Code](docs/GETTING_STARTED.md#claude-code)
+- [OpenAI Codex CLI](docs/GETTING_STARTED.md#openai-codex-cli)
+- [Google Gemini CLI](docs/GETTING_STARTED.md#google-gemini-cli)
 
 ## Tools
 
-By default the server registers 13 read-only tools. `create_ticket` and `update_ticket` are registered only when `METEOCONTROL_ENABLE_WRITE_TOOLS=true`. See [docs/API.md](docs/API.md) for arguments and annotations.
+The server registers 13 read-only tools. `create_ticket` and `update_ticket` are registered only when `METEOCONTROL_ENABLE_WRITE_TOOLS=true`. Arguments, limits and error texts are in [docs/API.md](docs/API.md).
 
-### System Information
-- `get_systems`: List all solar systems that the VCOM user may access. Returns `systemKey` for other tools.
-- `get_system_details`: Get detailed information for a specific system.
-- `get_technical_data`: Retrieve detailed hardware info and serial numbers.
-- `get_last_data_input`: Check when the system last pushed data.
+| Tool | Description |
+|------|-------------|
+| `get_systems` | List the systems the VCOM user can access. Returns the `systemKey` for the other tools. |
+| `get_system_details` | Get detailed information for one system. |
+| `get_technical_data` | Get nominal power, site area, panels, inverters and system configurations of a system. |
+| `get_last_data_input` | Get the time of the last data input of a system. |
+| `get_abbreviations` | List the measurement abbreviations (types) available for a system. Requires `systemKey`. |
+| `get_measurements` | Get measurements of one system for a time range, with optional `resolution`. |
+| `get_bulk_measurements` | Get bulk measurements for a range of at most 24 hours, optionally filtered by abbreviations and devices. |
+| `get_satellite_irradiance` | Get satellite-based irradiance for a system. |
+| `get_forecast` | Get the power forecast of a system, optionally with `from`/`to`, `resolution` and `category`. |
+| `get_tickets` | List VCOM tickets with optional filters. |
+| `get_virtual_meters` | List the virtual meters of a system. |
+| `get_virtual_meter_readings` | Get the readings of one virtual meter. |
+| `get_current_time` | Return the current UTC time, so the assistant can resolve relative dates such as "last 2 days". |
+| `create_ticket` (opt-in) | Create a VCOM ticket. |
+| `update_ticket` (opt-in) | Update fields of an existing VCOM ticket. |
 
-### Measurements & Analytics
-- `get_measurements`: Fetch specific data points for a time range. Only data for the requested `systemKey` is returned. `value` is `null` when VCOM reports no numeric value.
-- `get_bulk_measurements`: Efficiently download large amounts of measurement data.
-- `get_satellite_irradiance`: Get satellite-based irradiance data for performance analysis.
-- `get_abbreviations`: List available measurement types (abbreviations).
+The server also offers two read-only resources: `vcom://systems` and `vcom://systems/{systemKey}/technical-data`.
 
-### Forecasts
-- `get_forecast`: Retrieve yield forecasts for your systems.
+## Configuration
 
-### Tickets & Support
-- `get_tickets`: List support tickets (read-only).
-- `create_ticket`, `update_ticket`: Write tools, **opt-in**. Not registered unless `METEOCONTROL_ENABLE_WRITE_TOOLS=true`.
-
-### Virtual Meters
-- `get_virtual_meters`: List virtual meters for a system.
-- `get_virtual_meter_readings`: Get readings for a specific virtual meter.
-
-### Utility
-- `get_current_time`: Returns the current UTC time. Helps the LLM calculate relative dates (e.g., "last 2 days").
-
----
-
-## Integration
-
-The server is a standard stdio MCP server — no manual installation or cloning is
-required for any client. Just point your client at `npx -y meteocontrol-vcom-mcp-server`
-and pass the three `METEOCONTROL_*` environment variables described below. Pick your
-client:
-
-- [Claude Desktop / Claude Code](#quick-start-claude-desktop--claude-code)
-- [OpenAI Codex CLI](#quick-start-openai-codex-cli)
-- [Google Gemini CLI](#quick-start-google-gemini-cli)
-
-### Environment Variables
+Set these variables in the `env` object of your client configuration. A `.env` file in the project directory also works for local runs.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `METEOCONTROL_API_KEY` | Yes | - | VCOM API key. |
-| `METEOCONTROL_USERNAME` | Yes | - | VCOM portal username. |
-| `METEOCONTROL_PASSWORD` | Yes | - | VCOM portal password. |
-| `METEOCONTROL_ENABLE_WRITE_TOOLS` | No | `false` | Set to the literal string `true` to register `create_ticket` and `update_ticket`. Any other value keeps them disabled. |
-| `LOG_LEVEL` | No | `info` | One of `debug`, `info`, `warn`, `error`. Invalid values fall back to `info`. |
-| `ENABLE_AUDIT_LOG` | No | `true` | Set to `false` to disable audit log lines on stderr. |
+| `METEOCONTROL_USERNAME` | Yes | - | Username of a VCOM user. |
+| `METEOCONTROL_PASSWORD` | Yes | - | Password of that user. |
+| `METEOCONTROL_ENABLE_WRITE_TOOLS` | No | `false` | Set to the exact text `true` to register `create_ticket` and `update_ticket`. |
+| `METEOCONTROL_MIN_INTERVAL_MS` | No | `2000` | Minimum time between API requests in ms, integer from 0 to 60000. Match it to your API plan. See [Getting Started](docs/GETTING_STARTED.md#api-quota-and-speed). |
+| `METEOCONTROL_CACHE` | No | `true` | Set to `false` to turn off the in-memory cache for system metadata. |
+| `METEOCONTROL_CLIENT_ID` | No | `vcom-api` | Overrides the OAuth client ID. Normally not needed. |
+| `METEOCONTROL_CLIENT_SECRET` | No | public client secret | Overrides the OAuth client secret. Normally not needed. |
+| `LOG_LEVEL` | No | `info` | One of `debug`, `info`, `warn`, `error`. |
+| `ENABLE_AUDIT_LOG` | No | `true` | Set to `false` to turn off audit log lines on stderr. |
 
-If a required credential is missing, the server still starts, logs a warning on stderr, and every data tool returns an error that names the missing variables. There are no placeholder credentials.
+If a required credential is missing, the server still starts. Every data tool then returns an error that names the missing variables.
 
-### Write tools (opt-in)
+Write tools change data in VCOM. Enable them only if you accept that the assistant can create and edit tickets with your VCOM user.
 
-`create_ticket` and `update_ticket` change data in VCOM. They are disabled by default, so an LLM, or a prompt injected through API data, cannot modify tickets unless you enabled them on purpose.
+## Documentation
 
-To enable them, add `METEOCONTROL_ENABLE_WRITE_TOOLS` with the value `true` to the `env` of your client configuration, then restart the client. The configuration examples below do not enable them.
-
-### Quick Start (Claude Desktop / Claude Code)
-
-1.  **Open Configuration**:
-    Open your Claude Desktop configuration file:
-    - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
-    - Windows: `%APPDATA%\Claude\claude_desktop_config.json`
-
-2.  **Add Configuration**:
-    Add the server to your `mcpServers` object:
-    ```json
-    {
-      "mcpServers": {
-        "meteocontrol": {
-          "command": "npx",
-          "args": ["-y", "meteocontrol-vcom-mcp-server"],
-          "env": {
-            "METEOCONTROL_API_KEY": "your_api_key_here",
-            "METEOCONTROL_USERNAME": "your_username_here",
-            "METEOCONTROL_PASSWORD": "your_password_here"
-          }
-        }
-      }
-    }
-    ```
-
-3.  **Restart & Test**:
-    Restart Claude Desktop and test by asking:
-    > "List my meteocontrol systems."
-
-Alternatively, using the [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI:
-```bash
-claude mcp add meteocontrol \
-  --env METEOCONTROL_API_KEY=your_api_key_here \
-  --env METEOCONTROL_USERNAME=your_username_here \
-  --env METEOCONTROL_PASSWORD=your_password_here \
-  -- npx -y meteocontrol-vcom-mcp-server
-```
-
----
-
-### Quick Start (OpenAI Codex CLI)
-
-1.  **Add via CLI** (recommended):
-    ```bash
-    codex mcp add meteocontrol \
-      --env METEOCONTROL_API_KEY=your_api_key_here \
-      --env METEOCONTROL_USERNAME=your_username_here \
-      --env METEOCONTROL_PASSWORD=your_password_here \
-      -- npx -y meteocontrol-vcom-mcp-server
-    ```
-
-    Or edit `~/.codex/config.toml` directly:
-    ```toml
-    [mcp_servers.meteocontrol]
-    command = "npx"
-    args = ["-y", "meteocontrol-vcom-mcp-server"]
-
-    [mcp_servers.meteocontrol.env]
-    METEOCONTROL_API_KEY = "your_api_key_here"
-    METEOCONTROL_USERNAME = "your_username_here"
-    METEOCONTROL_PASSWORD = "your_password_here"
-    # Optional, opt-in write tools (create_ticket, update_ticket):
-    # METEOCONTROL_ENABLE_WRITE_TOOLS = "true"
-    ```
-
-2.  **Restart & Test**:
-    Restart Codex and ask it to list your meteocontrol systems.
-
-> [!NOTE]
-> ChatGPT's built-in connectors currently support hosted/remote MCP servers, not
-> arbitrary local stdio processes. For a local server like this one, use Codex CLI.
-
----
-
-### Quick Start (Google Gemini CLI)
-
-1.  **Add via CLI** (recommended):
-    ```bash
-    gemini mcp add meteocontrol npx -y meteocontrol-vcom-mcp-server \
-      --env METEOCONTROL_API_KEY=your_api_key_here \
-      --env METEOCONTROL_USERNAME=your_username_here \
-      --env METEOCONTROL_PASSWORD=your_password_here
-    ```
-
-    Or edit `~/.gemini/settings.json` directly (same shape as Claude Desktop):
-    ```json
-    {
-      "mcpServers": {
-        "meteocontrol": {
-          "command": "npx",
-          "args": ["-y", "meteocontrol-vcom-mcp-server"],
-          "env": {
-            "METEOCONTROL_API_KEY": "your_api_key_here",
-            "METEOCONTROL_USERNAME": "your_username_here",
-            "METEOCONTROL_PASSWORD": "your_password_here"
-          }
-        }
-      }
-    }
-    ```
-
-2.  **Restart & Test**:
-    Restart Gemini CLI and ask it to list your meteocontrol systems.
-
-> [!TIP]
-> Exact flag names for `codex mcp add` / `gemini mcp add` can change between CLI
-> versions — run `codex mcp add --help` / `gemini mcp add --help` if a command above
-> doesn't match your installed version. The config-file approach above always works.
-
----
-
-### Manual Installation (Development)
-
-If you want to run the server locally or contribute:
-
-1.  **Clone & Install**:
-    ```bash
-    git clone https://github.com/heinrich-software/meteocontrol-vcom-mcp-server.git
-    cd meteocontrol-vcom-mcp-server
-    npm install
-    ```
-
-2.  **Environment Setup**:
-    Copy the example environment file and fill in your credentials (API Key, Username, Password):
-    ```bash
-    cp .env.example .env
-    ```
-
-3.  **Build**:
-    ```bash
-    npm run build
-    ```
-
-    > [!IMPORTANT]
-    > Run `npm run build` again after you change the source code. The server reads `.env` at startup, so restart your client after you change it.
-
-4.  **Local Config**:
-    Add the server to your client's config using the absolute path to the build and the project directory (`cwd`). This ensures the `.env` file is loaded correctly. The `command`/`args`/`cwd` object below drops into the `mcpServers` object of `claude_desktop_config.json` or `~/.gemini/settings.json`, or the `[mcp_servers.meteocontrol-local]` table of `~/.codex/config.toml`, unchanged.
-
-    ```json
-    "meteocontrol-local": {
-      "command": "node",
-      "args": ["/ABSOLUTE/PATH/TO/meteocontrol-vcom-mcp-server/dist/index.js"],
-      "cwd": "/ABSOLUTE/PATH/TO/meteocontrol-vcom-mcp-server"
-    }
-    ```
-
----
-
-## Usage Guide & Examples
-
-The meteocontrol VCOM API v2 requires three credentials:
-1.  **API Key**: Created in VCOM by a user with the "User group administrator" role. You must be a VCOM partner. See [Step 1 of the Getting Started guide](docs/GETTING_STARTED.md#step-1-get-vcom-api-access).
-2.  **Username**: The username of an existing VCOM user. meteocontrol recommends a dedicated user for API access.
-3.  **Password**: The password of that VCOM user.
-
-The server uses these to automatically perform an OAuth2 login flow.
-
-> [!TIP]
-> If your credentials contain special characters (like `#`), always wrap the values in quotes in your `.env` file or MCP configuration to ensure they are parsed correctly.
-
-The primary identifier for all operations is the **`systemKey`**.
-
-### 1. Finding your System Key
-Ask the LLM: *"Show me my systems."* or use the `get_systems` tool. It will return a list of systems with their unique keys (e.g., `E1234`).
-
-### 2. Fetching Measurements
-To get measurements, you need the `systemKey` and the measurement abbreviation (e.g., `E_Z_EVU` for energy).
-
-**Example Request:**
-*"Fetch the energy production (E_Z_EVU) for system E1234 for the last 2 days."*
-
-The LLM will:
-1.  Check for the correct abbreviation using `get_abbreviations`.
-2.  Call `get_measurements` with the `systemKey`, `startDate`, `endDate`, and `measurementType`.
-
-### 3. Handling Relative Dates (e.g., "Last 2 Days")
-LLMs sometimes struggle with the current date. To ensure accurate results for relative queries:
--   **Step 1**: The LLM should automatically call `get_current_time` to get the current UTC timestamp.
--   **Step 2**: Based on the result, it calculates the required `startDate` and `endDate` for the other tools.
-
-### 4. Targeted Queries (Specific Systems)
-If you want information for only one specific system:
--   Mention the **System Name** or **System Key** directly in your prompt.
--   Example: *"What is the current technical data for my system 'Berlin Solar'?"*
--   The LLM will first find the key for 'Berlin Solar' using `get_systems` and then use that key for all subsequent calls (like `get_technical_data` or `get_measurements`).
-
-### 5. API Permissions & Errors
-meteocontrol API keys can have limited permissions. The MCP server handles this gracefully:
--   **403 Forbidden**: If a tool returns an "Access Denied" error, the LLM will explain that this specific feature (e.g., Tickets or Forecasts) might not be enabled for your API key.
--   **404 Not Found**: If a system or resource is missing, the server will suggest checking the IDs or the system's availability.
-
-### 6. Rate Limiting
-To protect your API account, the server automatically throttles requests to 1 request per second. If the LLM tries to fetch too many things at once, you might notice a slight delay as the server queues the requests safely.
-
-### 7. Large Results
-Tool and resource output is capped at 200,000 characters. If a result is longer, it is cut and ends with a truncation note. Ask for a shorter date range or fewer measurement types.
-
-### 8. Resources
-The server exposes "Resources" which represent the state of your systems. LLMs can "read" these instead of performing actions:
-- `vcom://systems`: The list of all systems (JSON).
-- `vcom://systems/{systemKey}/technical-data`: The full technical specs for a system.
+- [Getting Started](docs/GETTING_STARTED.md): VCOM API access, client setup, example prompts, troubleshooting.
+- [API reference](docs/API.md): tool arguments, limits, rate-limit behavior, error texts.
+- [Architecture](docs/ARCHITECTURE.md): modules, authentication, throttle, retry policy, cache, tests.
+- [Security policy](SECURITY.md): supported versions, reporting, threat model.
+- [Changelog](CHANGELOG.md)
 
 ## Development
 
-### Running Tests
 ```bash
-npm test          # run all tests
-npm run test:ci   # run tests with coverage thresholds (used in CI)
+git clone https://github.com/heinrich-software/meteocontrol-vcom-mcp-server.git
+cd meteocontrol-vcom-mcp-server
+npm install
+cp .env.example .env   # then fill in your credentials
+npm run build
 ```
 
-### Smoke Check (live API, read-only)
+| Script | Purpose |
+|--------|---------|
+| `npm run build` | Compile TypeScript to `dist/`. |
+| `npm test` | Run all tests. |
+| `npm run test:ci` | Run tests with the coverage thresholds that CI enforces. |
+| `npm run typecheck` | Type-check without emitting files. |
+| `npm run lint` | Run ESLint (`npm run lint:fix` fixes issues). |
+| `npm run format:check` | Check formatting with Prettier (`npm run format` fixes it). |
+| `npm run check` | Run typecheck, lint and tests. |
+| `npm run smoke` | Run the live smoke check (see below). |
 
-`npm run smoke` builds the project and starts `dist/index.js` over stdio. It then lists the tools and calls `get_current_time`, `get_systems` and `get_abbreviations`. It prints only the tool count and, for each call, a status and an item count. It never prints API data. It is not part of CI.
+To use a local build in a client, point it at `dist/index.js` and set `cwd` to the project directory, so the server finds the `.env` file. Run `npm run build` after every source change.
 
-```bash
-export METEOCONTROL_API_KEY=...
-export METEOCONTROL_USERNAME=...
-export METEOCONTROL_PASSWORD=...
-npm run smoke
+```json
+"meteocontrol-local": {
+  "command": "node",
+  "args": ["/ABSOLUTE/PATH/TO/meteocontrol-vcom-mcp-server/dist/index.js"],
+  "cwd": "/ABSOLUTE/PATH/TO/meteocontrol-vcom-mcp-server"
+}
 ```
 
-To load the variables from a `.env` file instead, run:
+### Smoke check (live API, read-only)
+
+`npm run smoke` builds the project and starts `dist/index.js` over stdio. It lists the tools and calls `get_current_time`, `get_systems` and `get_abbreviations` (for the first system). It prints only the tool count and, for each call, a status and an item count. It never prints API data. It is not part of CI.
 
 ```bash
 set -a; source .env; set +a; npm run smoke
@@ -329,100 +137,14 @@ set -a; source .env; set +a; npm run smoke
 
 The script checks the environment variables before it starts the server and does not read `.env` itself. It exits with code 1 if a required variable is missing or if a call fails.
 
-### Code Quality
-
-This project uses comprehensive tooling for code quality:
-
-```bash
-# Quick local check (typecheck + lint + tests)
-npm run check
-
-# Type checking
-npm run typecheck
-
-# Linting
-npm run lint
-npm run lint:fix    # Auto-fix issues
-
-# Formatting
-npm run format:check
-npm run format      # Auto-format
-```
-
-### Pre-commit Hooks
-
-The project uses Husky with lint-staged to ensure code quality before commits:
-- ESLint with auto-fix runs on all staged TypeScript files
-- Prettier formats code automatically
-
-### Configuration
-
-`VcomClient` is an internal module for work in this repository. The npm package provides the MCP server CLI, not a library API. `VcomClient` accepts this configuration:
-
-```typescript
-import { VcomClient, VcomClientConfig } from "./api/vcomClient";
-
-const config: VcomClientConfig = {
-  timeout: 30000,        // Request timeout in ms, also used for login (default: 30000)
-  maxRetries: 3,         // Max attempts per request (default: 3)
-  retryBaseDelay: 1000,  // Base delay for exponential backoff (default: 1000)
-  retryStatusCodes: [429, 500, 502, 503, 504],  // Retried for GET/PATCH (POST: only 429)
-  minInterval: 2000,     // Min. time between request starts in ms (default: 2000)
-  maxResponseBytes: 20_000_000  // Max response size in bytes (default: 20000000)
-};
-
-const client = new VcomClient(apiKey, { 
-  ...config, 
-  username: "your_username", 
-  password: "your_password" 
-});
-```
-
-### Logging
-
-Logs are written to stderr in JSON format to avoid interfering with MCP protocol on stdout:
-
-```json
-{
-  "timestamp": "2025-01-08T10:30:00.000Z",
-  "level": "info",
-  "message": "MeteoControl MCP Server started",
-  "context": "main",
-  "data": { "version": "1.4.0", "transport": "stdio", "writeTools": false }
-}
-```
-
-Set the log level and audit logging via environment variables:
-```bash
-export LOG_LEVEL=debug          # debug | info | warn | error (invalid values fall back to info)
-export ENABLE_AUDIT_LOG=false   # audit logging is on by default; "false" turns it off
-```
-
-Audit entries record the tool name, sanitized parameters, a status and the duration. Parameters whose names contain `key` or `secret` are redacted, and string values longer than 100 characters are truncated.
-
-The server handles `SIGINT` and `SIGTERM`: it closes the MCP server and exits with code 0.
-
----
-
-## Roadmap
-
-Planned:
-- [ ] **Caching**: A caching layer to reduce API calls for static metadata.
-- [ ] **Dashboard Integration**: Tools for higher-level performance analysis (for example, performance ratio calculation).
-- [ ] **More Systems**: Better support for bulk operations across hundreds of systems.
-- [ ] **Grafana Support**: Data export in formats that external dashboards can consume.
-
 ## Contributing
 
 Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, quality gates and pull request process. Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
-
-## Support
 
 Questions, bug reports and feature requests: [GitHub issues](https://github.com/heinrich-software/meteocontrol-vcom-mcp-server/issues). Security issues: see [SECURITY.md](SECURITY.md).
 
 ## License
 
-Distributed under the MIT License. See `LICENSE` for more information.
+Distributed under the MIT License. See [LICENSE](LICENSE).
 
----
 © 2026 [heinrich-software](https://github.com/heinrich-software)

@@ -1,112 +1,179 @@
-# Architecture Documentation
+# Architecture
 
-This document describes the technical design and internal workings of the MeteoControl VCOM MCP Server.
+This document describes the internal design of the MeteoControl VCOM MCP Server. For tool arguments and limits, see [API.md](API.md).
 
-## 📦 Module Structure
+## Module map
 
-The server entry point, configuration and the MCP server definition are separate modules:
+```text
+src/
+  index.ts            Process bootstrap
+  config.ts           loadConfig(env) -> AppConfig
+  version.ts          VERSION (single source for the server version)
+  server.ts           createServer(client, logger, options)
+  validation.ts       Zod schemas, range and span checks
+  toolResult.ts       Output cap, JSON and resource results
+  tools/
+    shared.ts         ToolContext: credential check, error mapping, audit log
+    systems.ts        System and virtual meter tools
+    measurements.ts   Abbreviations, measurements, bulk, satellite, forecast
+    tickets.ts        get_tickets and the opt-in write tools
+    utility.ts        get_current_time
+    resources.ts      vcom://systems and technical-data resources
+  api/
+    vcomClient.ts     Facade over the domain clients
+    HttpSession.ts    Axios instance, OAuth, throttle, retry, cache
+    rateLimit.ts      X-RateLimit-* parsing, QuotaExhaustedError
+    TtlCache.ts       In-memory TTL cache with single-flight loading
+    cacheTtl.ts       TTL constants
+    BaseClient.ts     Thin wrapper over the session
+    SystemsClient.ts, MeasurementsClient.ts, TicketsClient.ts
+    types.ts          VcomClientConfig and response types
+  utils/
+    logger.ts         JSON logger on stderr, audit log, error sanitizing
+    omitUndefined.ts
+```
 
-- **`src/index.ts`**: The process bootstrap. Contains the shebang (`#!/usr/bin/env node`), loads a `.env` file via `dotenv`, calls `loadConfig(process.env)`, constructs the `Logger` and `VcomClient`, logs a warning if credentials are missing, calls `createServer()`, and connects the server to a `StdioServerTransport`. It closes the server on `SIGINT` and `SIGTERM` and then exits with code 0.
-- **`src/config.ts`**: `loadConfig(env)` returns a typed `AppConfig`. `LOG_LEVEL` is validated (fallback: `info`). `ENABLE_AUDIT_LOG` is on unless it is `"false"`. `enableWriteTools` is true only when `METEOCONTROL_ENABLE_WRITE_TOOLS` is the literal string `"true"`. Missing credentials are listed in `missing`; there are no placeholder credentials.
-- **`src/version.ts`**: `VERSION`, the single source of the version reported by the MCP server (a test checks it against `package.json`).
-- **`src/server.ts`**: Exports `createServer(client, logger, options)`, a factory that registers tools and 2 resources against the injected client and logger. Each tool is registered with `registerTool`, a title and MCP annotations. `create_ticket` and `update_ticket` are registered only if `options.enableWriteTools` is true, so the default is 13 read-only tools. Keeping registration independent of module-level globals allows the server to be instantiated against mock clients in tests (see `src/server.test.ts`, which drives the server over an `InMemoryTransport`).
-- **`src/validation.ts`**: Shared Zod schemas. `dateSchema` accepts only calendar-valid `YYYY-MM-DD` or ISO 8601 values (offsets are validated). `isValidRange` checks `from <= to`; datetimes without an offset are treated as UTC.
-- **`src/toolResult.ts`**: `jsonResult` and `capText` cap tool and resource output at 200,000 characters and append a truncation note.
+Entry and server:
 
-## 🏗️ Modular Client Design
+- **`src/index.ts`**: Shebang (`#!/usr/bin/env node`). Loads a `.env` file with `dotenv`, calls `loadConfig(process.env)`, creates the `Logger` and the `VcomClient`, logs warnings for invalid or missing settings, and connects the server to a `StdioServerTransport`. It closes the server on `SIGINT` and `SIGTERM` and exits with code 0.
+- **`src/config.ts`**: `loadConfig(env)` returns a typed `AppConfig`. It validates `LOG_LEVEL`, `METEOCONTROL_ENABLE_WRITE_TOOLS`, `METEOCONTROL_MIN_INTERVAL_MS` and `METEOCONTROL_CACHE`. Invalid values fall back to the default and add a warning. Missing credentials are listed in `missing`. There are no placeholder credentials.
+- **`src/server.ts`**: `createServer(client, logger, options)` builds the `McpServer`, creates the `ToolContext` and calls the `register*` functions of `src/tools/`. `create_ticket` and `update_ticket` are registered only if `options.enableWriteTools` is true. The factory has no module-level state, so tests can build a server with a mock client (see `src/server.test.ts`, which uses an in-memory transport).
+- **`src/validation.ts`**: Zod schemas for dates, IDs, enums and ticket fields. It also holds the span table (`MAX_SPAN`), the bulk limit, and the checks `isValidRange`, `spanError`, `pairError` and `forecastWindowError`.
+- **`src/toolResult.ts`**: `jsonResult` and `resourceContent` cap output at 200,000 characters and append a truncation note.
 
-The API client is structured into specialized domain modules. All of them share one `HttpSession`.
+## Tool layer
+
+Each file in `src/tools/` exports a `register*` function that registers tools with `registerTool`, a title and MCP annotations. All handlers follow the same steps:
+
+1. `ensureCredentials()` checks the three required environment variables.
+2. Range, pair and span checks run before any API call.
+3. `withAuditLog()` wraps the call and writes audit entries.
+4. `handleApiError()` maps failures to safe messages.
+
+`handleApiError` maps `QuotaExhaustedError`, oversized responses, HTTP status codes (fixed texts per status), network errors and other errors. Raw API messages are never passed on.
+
+## Client layer
 
 ```mermaid
 graph TD
-    Client[VcomClient Facade]
-    Session[HttpSession<br/>one instance]
+    Tools[Tool handlers]
+    Client[VcomClient facade]
     Systems[SystemsClient]
     Measurements[MeasurementsClient]
     Tickets[TicketsClient]
-    Base[BaseClient<br/>thin wrapper]
-    API[(MeteoControl VCOM API)]
+    Session[HttpSession - one instance]
+    Cache[TtlCache]
+    Rate[rateLimit.ts]
+    API[(VCOM API v2)]
 
-    Client -->|creates| Session
+    Tools --> Client
     Client --> Systems
     Client --> Measurements
     Client --> Tickets
-
-    Systems -.extends.-> Base
-    Measurements -.extends.-> Base
-    Tickets -.extends.-> Base
-
-    Systems -->|same session| Session
-    Measurements -->|same session| Session
-    Tickets -->|same session| Session
-
+    Systems --> Session
+    Measurements --> Session
+    Tickets --> Session
+    Session --> Cache
+    Session --> Rate
     Session -->|login, throttle, retry| API
 ```
 
-- **VcomClient**: Facade. Its constructor creates one `HttpSession` and passes it to `SystemsClient`, `MeasurementsClient` and `TicketsClient`. It exposes their methods as one interface for the MCP server.
-- **BaseClient**: A thin base class. It forwards `_get`, `_post` and `_patch` to the session and provides URL encoding. It holds no state.
-- **Domain Clients**: Each client handles a subset of the VCOM API. `MeasurementsClient.getMeasurements` keeps only entries of the requested `systemKey` and maps non-numeric values to `null`.
+- **VcomClient**: Facade. The constructor creates one `HttpSession` and passes it to the three domain clients.
+- **Domain clients**: Build paths and query parameters and map responses. `MeasurementsClient.getMeasurements` splits the abbreviations into groups of 5 (the API limit per call), runs the calls in parallel through the session, and maps non-numeric values to `null`.
+- **BaseClient**: Forwards `_get`, `_post` and `_patch` to the session and encodes path segments.
 
-## 🔌 HttpSession
+## HttpSession
 
-`src/api/HttpSession.ts` owns everything that must exist once per process:
+`src/api/HttpSession.ts` owns everything that exists once per process: the Axios instance, the OAuth tokens, the throttle, the retry policy and the cache. The Axios instance sets `X-API-KEY`, the timeout (30 seconds) and `maxContentLength` / `maxBodyLength` (20,000,000 bytes).
 
-- **Axios instance** with the `X-API-KEY` header, a request timeout, and `maxContentLength`/`maxBodyLength` set to `maxResponseBytes` (default 20,000,000 bytes).
-- **Access token and login.** A request interceptor calls `ensureAuthenticated()` before every request except `/login`. Concurrent callers share one in-flight login promise (single-flight), so parallel tool calls cause exactly one login. The login request uses the same `timeout`. A 401 from `/login` is reported as an invalid username or password. If credentials are empty, login throws an error that names the missing variables.
-- **Token refresh.** On a 401 for any other request, the session clears the token (only if it is the token that request used), logs in again and replays the request once.
-- **Global throttle.** See below. Because the session is shared, the 1 request/second limit applies across all sub-clients. Regular requests and their retries are throttled. Login requests and the single replay after a 401 are not throttled.
-- **Retry policy.** See below.
+### Authentication
+
+```mermaid
+sequenceDiagram
+    participant R as Request
+    participant S as HttpSession
+    participant L as POST /login
+
+    R->>S: request interceptor
+    alt token usable
+        S-->>R: add Bearer header
+    else no token or expiring
+        S->>S: share one acquireToken promise
+        alt refresh token known
+            S->>L: grant_type=refresh_token
+            L-->>S: new tokens, or 400/401
+        end
+        opt no refresh token, or refresh rejected
+            S->>L: grant_type=password
+            L-->>S: tokens, or 401
+        end
+        S-->>R: add Bearer header
+    end
+```
+
+- The client ID and secret default to the public values documented by meteocontrol (`vcom-api`). `METEOCONTROL_CLIENT_ID` and `METEOCONTROL_CLIENT_SECRET` can override them. The secret identifies the API client. It is not a user secret.
+- A token is usable until 60 seconds before `expires_in` has passed. Then the session tries the refresh token first. If VCOM rejects it (400 or 401), the session discards it and logs in with the password.
+- Concurrent callers share one in-flight token request (single-flight), so parallel tool calls cause one login.
+- A 401 on the password login throws `Invalid MeteoControl username or password.` and starts a 60-second cooldown. During the cooldown the same error is thrown without a request, so repeated tool calls with wrong credentials do not send repeated login requests.
+- On a 401 for any other request, the session clears the token (only if it is the token that request used), fetches a new one and repeats the request once.
+- Login requests are sent directly, not through the throttle.
+
+### Throttle
+
+Requests use a "next available slot" queue. `throttle()` reserves a start time of `max(now, lastRequestTime + minInterval, rateLimitedUntil)` and sleeps until then. Parallel callers get consecutive slots, so requests overlap in time but start at least `minInterval` apart. The default interval is 2000 ms and is set with `METEOCONTROL_MIN_INTERVAL_MS`.
+
+### Rate-limit headers
+
+`src/api/rateLimit.ts` reads the `X-RateLimit-*` headers case-insensitively.
+
+- After every response, `Remaining-Minute: 0` sets `rateLimitedUntil` to `Reset-Minute` (wait capped at 65 seconds). A request that is already waiting in the throttle checks this value again when its slot arrives, so queued callers wait for the reset too.
+- A 429 response counts as an exhausted minute window, whatever the remaining count says.
+- A 429 with `Remaining-Day: 0` throws `QuotaExhaustedError`. It is not retried. The tool error contains the raw `Reset-Day` value.
 
 ### Retry policy
 
-`maxRetries` (default 3) is the total number of attempts. Each attempt passes through the throttle.
+`maxRetries` (3) is the total number of attempts. Every attempt passes through the throttle.
 
 | Method | Retried on | Not retried on |
 |--------|-----------|----------------|
-| `GET` | Network errors (no response); status in `retryStatusCodes` (default 429, 500, 502, 503, 504) | Other status codes (for example 400, 403, 404) |
-| `PATCH` | Same as `GET` | Same as `GET` |
-| `POST` | Status 429 only | Network errors, timeouts, 5xx. The server may already have processed the request. |
+| `GET`, `PATCH` | Network errors (no response); status 429, 500, 502, 503, 504 | Other statuses (for example 400, 403, 404) |
+| `POST` | Status 429 only | Network errors, timeouts, 5xx: the server may have processed the request |
 
-A 429 means the server did not process the request, so `POST` is retried on 429 regardless of `retryStatusCodes`.
+Other rules:
 
-A response larger than `maxResponseBytes` is never retried (axios reports it as `ERR_BAD_RESPONSE` without a response). The tool error tells the LLM to narrow the date range.
+- The wait before a retry is `retryBaseDelay * 2^(attempt-1)` (base 1000 ms) with plus or minus 25% jitter, at most 30 seconds.
+- If the failed response carried rate-limit information that delays the next request, the throttle holds the retry back and no extra backoff is added.
+- A response over `maxResponseBytes` is never retried. Axios reports it as `ERR_BAD_RESPONSE` without a response object.
+- A daily quota error is never retried.
 
-Backoff delay: `retryBaseDelay * 2^(attempt-1)` with +-25% jitter, capped at 30 seconds. This keeps `create_ticket` (`POST`) from creating duplicate tickets after a timeout.
+### Cache
 
-## ⚡ Throttling & Performance
+`src/api/TtlCache.ts` stores GET responses in a `Map` with an expiry time per entry.
 
-To comply with the MeteoControl API rate limits (default 1 request every 2 seconds; the per-minute and per-day limits depend on the API plan) while still allowing parallelized workflows, we use a "Next-Available-Slot" queuing system.
+- Only calls that pass `cacheTtlMs` are cached. The key is the path plus the sorted query parameters.
+- Loading is single-flight per key: parallel requests for the same key share one API call.
+- Rejected loads are not stored.
+- Cached values are returned as is, not copied. Callers must not change them.
+- TTLs are in `src/api/cacheTtl.ts`: systems list and system details 10 minutes, technical data 1 hour, abbreviations 24 hours.
+- `METEOCONTROL_CACHE=false` creates the session without a cache.
 
-### How it works:
-1. When multiple requests are triggered (e.g., via `Promise.all`), they all call the `throttle()` method in `HttpSession`.
-2. The `throttle()` method calculates the exact timestamp the next request is allowed to start based on `lastRequestTime + minInterval`.
-3. It updates `lastRequestTime` immediately and returns a timer promise.
-4. This allows multiple requests to overlap in time: Request 2 can start its request phase exactly `minInterval` after Request 1 started, regardless of whether Request 1 has finished.
+## Security and sanitization
 
-### Rate limit headers:
-- After every response `HttpSession` reads the `X-RateLimit-*` headers (`src/api/rateLimit.ts`).
-- If `X-RateLimit-Remaining-Minute` is `0`, no request starts before `X-RateLimit-Reset-Minute` (wait capped at 65 seconds). Callers that are already queued wait too.
-- On 429 with `X-RateLimit-Remaining-Day: 0`, the request fails with `QuotaExhaustedError` and is not retried. The tool error names the reset time.
-- On any other 429, the retry waits for the minute reset. Without the header, the exponential backoff applies.
+- **Write tools are opt-in**: `create_ticket` and `update_ticket` exist only with `METEOCONTROL_ENABLE_WRITE_TOOLS=true`.
+- **Validation**: Every tool argument is validated with Zod (`src/validation.ts`). IDs that become path segments accept only letters, digits, `.`, `_` and `-`.
+- **Output cap and size limit**: Tool output is capped at 200,000 characters. API responses over 20,000,000 bytes are rejected.
+- **Error sanitization**: `sanitizeErrorMessage` removes local paths and stack traces and limits length. `getSafeErrorMessage` maps HTTP statuses to fixed texts.
+- **Logging**: Logs are JSON lines on stderr. Stdout carries only MCP protocol messages.
+- **Audit log**: Tool and resource calls are logged (on by default, `ENABLE_AUDIT_LOG=false` turns it off). Parameters whose names contain `key` or `secret` are redacted, and strings over 100 characters are truncated.
 
-### Result:
-For tools like `get_measurements` with multiple types, this reduces total latency by roughly 15-20% compared to a strictly sequential "Wait-for-Finish" approach.
+See [SECURITY.md](../SECURITY.md) for the threat model.
 
-## 🔒 Security & Sanitization
+## Testing
 
-Security is a primary concern for MCP servers that interact with external APIs.
+The project uses [Jest](https://jestjs.io/) with `ts-jest`.
 
-- **Write tools opt-in**: Tools that change VCOM data (`create_ticket`, `update_ticket`) are not registered unless `METEOCONTROL_ENABLE_WRITE_TOOLS=true`.
-- **Zod Validation**: Every incoming tool call is validated against a strict Zod schema (`src/server.ts`, `src/validation.ts`).
-- **Output cap**: Tool and resource output is limited to 200,000 characters (`src/toolResult.ts`).
-- **Response size limit**: The HTTP client rejects API responses larger than `maxResponseBytes`.
-- **Error Sanitization**: We use `sanitizeErrorMessage` and `getSafeErrorMessage` to ensure that API error details (like internal paths or full stack traces) never leak into the LLM's context.
-- **Audit Logging**: Tool and resource accesses are logged to stderr (on by default; `ENABLE_AUDIT_LOG=false` disables it). Parameter names containing `key` or `secret` are redacted.
-
-## 🧪 Testing Strategy
-
-The project uses [Jest](https://jestjs.io/) for both unit and performance testing.
-- **Unit Tests**: Mock Axios to verify client logic, encoding, and error handling.
-- **Coverage**: `npm run test:ci` runs Jest with coverage thresholds (statements 75%, branches 70%, functions 80%, lines 75%).
+- **Unit tests** sit next to the code (`src/**/*.test.ts`). They cover the config, validation, logger, rate-limit parser, cache, session (login, refresh, throttle, retry, cache) and domain clients. Tests mock Axios and do not call the live API.
+- **Protocol tests** (`src/server.test.ts`) connect an MCP client to the server over an in-memory transport and call the tools with a mock client.
+- **Timing tests** use fake timers. They do not assert wall-clock durations.
+- **Coverage**: `npm run test:ci` runs Jest with these global thresholds from `jest.config.js`: statements 85%, branches 85%, functions 90%, lines 85%. `src/index.ts` is excluded from coverage.
 - **Smoke check**: `npm run smoke` runs a read-only check against the live API. It prints only counts and is not part of CI.
-- **Performance Tests**: Verify that the throttling logic correctly queues requests and measures the resulting latency.
