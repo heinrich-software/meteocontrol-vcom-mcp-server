@@ -137,14 +137,178 @@ describe("MCP server", () => {
     expect(getMeasurements).toHaveBeenCalledWith(expect.objectContaining({ systemKey: "ABC123" }));
   });
 
-  test("create_ticket happy path", async () => {
-    const createTicket = jest.fn().mockResolvedValue({ id: 42 });
-    const client = await setup({ createTicket }, { enableWriteTools: true });
-    const result = await client.callTool({
-      name: "create_ticket",
-      arguments: { systemKey: "ABC123", title: "T", description: "D", priority: "normal" }
+  describe("ticket tools", () => {
+    afterEach(() => {
+      jest.useRealTimers();
     });
-    expect(result.isError).toBeFalsy();
+
+    test("create_ticket sends VCOM fields with the current time as createdAt", async () => {
+      jest.useFakeTimers({
+        now: new Date("2026-03-04T05:06:07.000Z"),
+        doNotFake: ["nextTick", "setImmediate", "queueMicrotask"]
+      });
+      const createTicket = jest.fn().mockResolvedValue({ ticketId: "42" });
+      const client = await setup({ createTicket }, { enableWriteTools: true });
+      const result = await client.callTool({
+        name: "create_ticket",
+        arguments: { systemKey: "ABC123", designation: "Inverter down", priority: "urgent" }
+      });
+      expect(result.isError).toBeFalsy();
+      expect(createTicket).toHaveBeenCalledWith({
+        systemKey: "ABC123",
+        designation: "Inverter down",
+        priority: "urgent",
+        createdAt: "2026-03-04T05:06:07.000Z"
+      });
+      const body = createTicket.mock.calls[0][0] as Record<string, unknown>;
+      expect(Object.keys(body).sort()).toEqual([
+        "createdAt",
+        "designation",
+        "priority",
+        "systemKey"
+      ]);
+      expect(body).not.toHaveProperty("title");
+      expect(JSON.stringify(result.content)).toContain("42");
+    });
+
+    test("create_ticket keeps an explicit createdAt and all optional fields", async () => {
+      const createTicket = jest.fn().mockResolvedValue({ ticketId: "43" });
+      const client = await setup({ createTicket }, { enableWriteTools: true });
+      const args = {
+        systemKey: "ABC123",
+        designation: "D",
+        description: "Desc",
+        summary: "Sum",
+        createdAt: "2026-01-02T03:04:05+01:00",
+        priority: "low",
+        status: "assigned",
+        assignee: "jdoe",
+        cause: "Inverter",
+        includeInReports: "detail",
+        fieldService: false
+      };
+      await client.callTool({ name: "create_ticket", arguments: args });
+      expect(createTicket).toHaveBeenCalledWith(args);
+    });
+
+    test.each([
+      ["priority", "critical"],
+      ["status", "deleted"],
+      ["includeInReports", "all"],
+      ["designation", ""]
+    ])("create_ticket rejects %s=%p", async (field, value) => {
+      const createTicket = jest.fn();
+      const client = await setup({ createTicket }, { enableWriteTools: true });
+      const result = await client.callTool({
+        name: "create_ticket",
+        arguments: { systemKey: "ABC123", designation: "D", [field]: value }
+      });
+      expect(result.isError).toBe(true);
+      expect(createTicket).not.toHaveBeenCalled();
+    });
+
+    test("update_ticket without fields returns a tool error", async () => {
+      const updateTicket = jest.fn();
+      const client = await setup({ updateTicket }, { enableWriteTools: true });
+      const result = await client.callTool({ name: "update_ticket", arguments: { ticketId: "7" } });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain("Provide at least one field to update.");
+      expect(updateTicket).not.toHaveBeenCalled();
+    });
+
+    test("update_ticket sends only set fields and reports success on empty response", async () => {
+      const updateTicket = jest.fn().mockResolvedValue("");
+      const client = await setup({ updateTicket }, { enableWriteTools: true });
+      const result = await client.callTool({
+        name: "update_ticket",
+        arguments: {
+          ticketId: "7",
+          designation: "New",
+          rectifiedAt: "2026-02-01",
+          fieldService: true
+        }
+      });
+      expect(result.isError).toBeFalsy();
+      expect(updateTicket).toHaveBeenCalledWith({
+        ticketId: "7",
+        designation: "New",
+        rectifiedAt: "2026-02-01",
+        fieldService: true
+      });
+      expect(JSON.parse((result.content as { text: string }[])[0].text)).toEqual({
+        ticketId: "7",
+        updated: true
+      });
+    });
+
+    test("update_ticket rejects title and critical priority", async () => {
+      const updateTicket = jest.fn();
+      const client = await setup({ updateTicket }, { enableWriteTools: true });
+      const result = await client.callTool({
+        name: "update_ticket",
+        arguments: { ticketId: "7", priority: "critical" }
+      });
+      expect(result.isError).toBe(true);
+      expect(updateTicket).not.toHaveBeenCalled();
+    });
+
+    test("get_tickets passes filters to the client", async () => {
+      const getTickets = jest.fn().mockResolvedValue([]);
+      const client = await setup({ getTickets });
+      const args = {
+        systemKey: "ABC123",
+        status: ["open", "myCustomStatus"],
+        priority: ["high", "urgent"],
+        severity: ["critical"],
+        assignee: "jdoe",
+        createdFrom: "2026-01-01",
+        createdTo: "2026-01-31",
+        lastChangedFrom: "2026-02-01",
+        lastChangedTo: "2026-02-28"
+      };
+      const result = await client.callTool({ name: "get_tickets", arguments: args });
+      expect(result.isError).toBeFalsy();
+      expect(getTickets).toHaveBeenCalledWith(args);
+    });
+
+    test.each([
+      ["priority", ["critical"]],
+      ["severity", ["urgent"]],
+      ["status", ["x".repeat(51)]],
+      ["assignee", "a".repeat(101)]
+    ])("get_tickets rejects %s=%p", async (field, value) => {
+      const getTickets = jest.fn();
+      const client = await setup({ getTickets });
+      const result = await client.callTool({ name: "get_tickets", arguments: { [field]: value } });
+      expect(result.isError).toBe(true);
+      expect(getTickets).not.toHaveBeenCalled();
+    });
+
+    test("get_tickets no longer accepts limit", async () => {
+      const getTickets = jest.fn().mockResolvedValue([]);
+      const client = await setup({ getTickets });
+      await client.callTool({ name: "get_tickets", arguments: { limit: 5 } });
+      const args = (getTickets.mock.calls[0]?.[0] ?? {}) as Record<string, unknown>;
+      expect(args).not.toHaveProperty("limit");
+    });
+
+    test.each([
+      [
+        { createdFrom: "2026-02-01", createdTo: "2026-01-01" },
+        "Invalid range: createdFrom must not be after createdTo."
+      ],
+      [
+        { lastChangedFrom: "2026-02-01", lastChangedTo: "2026-01-01" },
+        "Invalid range: lastChangedFrom must not be after lastChangedTo."
+      ]
+    ])("get_tickets rejects inverted range %p", async (args, message) => {
+      const getTickets = jest.fn();
+      const client = await setup({ getTickets });
+      const result = await client.callTool({ name: "get_tickets", arguments: args });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain(message);
+      expect(getTickets).not.toHaveBeenCalled();
+    });
   });
 
   test("zod rejects invalid date format", async () => {

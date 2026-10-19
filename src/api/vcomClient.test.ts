@@ -310,14 +310,16 @@ describe("VcomClient", () => {
     it("getTickets should fetch tickets", async () => {
       mockClientInstance.get.mockResolvedValue({ data: [] });
       await client.getTickets({});
-      expect(mockClientInstance.get).toHaveBeenCalledWith("/tickets", {
-        params: { systemKey: undefined, status: undefined, limit: undefined }
-      });
+      expect(mockClientInstance.get).toHaveBeenCalledWith("/tickets", { params: {} });
     });
 
     it("createTicket should post data", async () => {
       mockClientInstance.post.mockResolvedValue({ data: { id: "tk1" } });
-      await client.createTicket({ systemKey: "sys1", title: "Test", description: "Desc" });
+      await client.createTicket({
+        systemKey: "sys1",
+        designation: "Test",
+        createdAt: "2026-01-01T00:00:00.000Z"
+      });
       expect(mockClientInstance.post).toHaveBeenCalledWith("/tickets", expect.any(Object));
     });
 

@@ -1,34 +1,66 @@
+import { omitUndefined } from "../utils/omitUndefined";
 import { BaseClient } from "./BaseClient";
 
+export interface TicketFilters {
+  systemKey?: string;
+  status?: string[];
+  priority?: string[];
+  severity?: string[];
+  assignee?: string;
+  createdFrom?: string;
+  createdTo?: string;
+  lastChangedFrom?: string;
+  lastChangedTo?: string;
+}
+
+interface TicketWritableFields {
+  designation?: string;
+  description?: string;
+  summary?: string;
+  priority?: string;
+  status?: string;
+  assignee?: string;
+  cause?: string;
+  includeInReports?: string;
+  fieldService?: boolean;
+}
+
+export interface TicketCreateBody extends TicketWritableFields {
+  systemKey: string;
+  designation: string;
+  createdAt: string;
+}
+
+export interface TicketUpdateBody extends TicketWritableFields {
+  rectifiedAt?: string;
+}
+
 export class TicketsClient extends BaseClient {
-  async getTickets(params: { systemKey?: string; status?: string; limit?: number }) {
+  async getTickets(params: TicketFilters) {
     const response = await this._get(`/tickets`, {
       systemKey: params.systemKey,
-      status: params.status,
-      limit: params.limit
+      status: params.status?.join(","),
+      priority: params.priority?.join(","),
+      severity: params.severity?.join(","),
+      assignee: params.assignee,
+      "createdAt[from]": params.createdFrom,
+      "createdAt[to]": params.createdTo,
+      "lastChangedAt[from]": params.lastChangedFrom,
+      "lastChangedAt[to]": params.lastChangedTo
     });
     return response.data;
   }
 
-  async createTicket(params: {
-    systemKey: string;
-    title: string;
-    description: string;
-    priority?: string;
-  }) {
-    const response = await this._post(`/tickets`, params);
+  async createTicket(params: TicketCreateBody) {
+    const response = await this._post(`/tickets`, { ...omitUndefined(params) });
     return response.data;
   }
 
-  async updateTicket(params: {
-    ticketId: string;
-    status?: string;
-    title?: string;
-    description?: string;
-  }) {
-    const path = `/tickets/${this.encode(params.ticketId)}`;
-    const { ticketId: _ticketId, ...updateFields } = params;
-    const response = await this._patch(path, updateFields);
+  async updateTicket(params: TicketUpdateBody & { ticketId: string }) {
+    const { ticketId, ...fields } = params;
+    const response = await this._patch(`/tickets/${this.encode(ticketId)}`, {
+      ...omitUndefined(fields)
+    });
     return response.data;
   }
 

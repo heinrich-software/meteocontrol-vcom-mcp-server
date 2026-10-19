@@ -37,6 +37,83 @@ describe("SystemsClient", () => {
   });
 });
 
+describe("TicketsClient tickets", () => {
+  it("getTickets maps filters to VCOM query parameters", async () => {
+    const { get, session } = createSession([{ id: "1" }]);
+
+    const result = await new TicketsClient(session).getTickets({
+      systemKey: "ABC12",
+      status: ["open", "assigned"],
+      priority: ["high", "urgent"],
+      severity: ["normal", "critical"],
+      assignee: "jdoe",
+      createdFrom: "2026-01-01",
+      createdTo: "2026-01-31",
+      lastChangedFrom: "2026-02-01",
+      lastChangedTo: "2026-02-28"
+    });
+
+    expect(get).toHaveBeenCalledWith(
+      "/tickets",
+      {
+        systemKey: "ABC12",
+        status: "open,assigned",
+        priority: "high,urgent",
+        severity: "normal,critical",
+        assignee: "jdoe",
+        "createdAt[from]": "2026-01-01",
+        "createdAt[to]": "2026-01-31",
+        "lastChangedAt[from]": "2026-02-01",
+        "lastChangedAt[to]": "2026-02-28"
+      },
+      {}
+    );
+    expect(result).toEqual([{ id: "1" }]);
+  });
+
+  it("getTickets omits unset filters", async () => {
+    const { get, session } = createSession([]);
+
+    await new TicketsClient(session).getTickets({});
+
+    expect(get).toHaveBeenCalledWith("/tickets", {}, {});
+  });
+
+  it("createTicket posts only the set fields", async () => {
+    const post = jest.fn().mockResolvedValue({ data: { ticketId: "9" } });
+    const session = { post } as unknown as HttpSession;
+
+    const result = await new TicketsClient(session).createTicket({
+      systemKey: "ABC12",
+      designation: "D",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      description: undefined
+    });
+
+    expect(post).toHaveBeenCalledWith("/tickets", {
+      systemKey: "ABC12",
+      designation: "D",
+      createdAt: "2026-01-01T00:00:00.000Z"
+    });
+    expect(Object.keys(post.mock.calls[0][1])).not.toContain("description");
+    expect(result).toEqual({ ticketId: "9" });
+  });
+
+  it("updateTicket patches the encoded id without undefined keys", async () => {
+    const patch = jest.fn().mockResolvedValue({ data: "" });
+    const session = { patch } as unknown as HttpSession;
+
+    await new TicketsClient(session).updateTicket({
+      ticketId: "a/1",
+      designation: "New",
+      summary: undefined
+    });
+
+    expect(patch).toHaveBeenCalledWith("/tickets/a%2F1", { designation: "New" });
+    expect(Object.keys(patch.mock.calls[0][1])).toEqual(["designation"]);
+  });
+});
+
 describe("TicketsClient virtual meters", () => {
   it("getVirtualMeter encodes system key and device id", async () => {
     const { get, session } = createSession({ id: "d1" });

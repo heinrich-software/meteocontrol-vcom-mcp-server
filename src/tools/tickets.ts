@@ -1,14 +1,22 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { jsonResult } from "../toolResult";
+import { omitUndefined } from "../utils/omitUndefined";
 import {
+  dateSchema,
   idSchema,
-  limitSchema,
-  prioritySchema,
   systemKeySchema,
+  ticketAssigneeSchema,
+  ticketCauseSchema,
   ticketDescriptionSchema,
-  ticketStatusSchema,
-  ticketTitleSchema
+  ticketDesignationSchema,
+  ticketFieldServiceSchema,
+  ticketFilterStatusSchema,
+  ticketIncludeInReportsSchema,
+  ticketPrioritySchema,
+  ticketSeveritySchema,
+  ticketSummarySchema,
+  ticketWriteStatusSchema
 } from "../validation";
 import { READ_ONLY_ANNOTATIONS } from "./shared";
 import type { ServerOptions } from "../server";
@@ -27,33 +35,66 @@ const WRITE_UPDATE_ANNOTATIONS = {
   openWorldHint: true
 } as const;
 
+const NO_UPDATE_FIELDS_MESSAGE = "Provide at least one field to update.";
+
+/** Optional ticket fields shared by create_ticket and update_ticket. */
+const writableTicketFields = {
+  description: ticketDescriptionSchema.optional(),
+  summary: ticketSummarySchema.optional(),
+  priority: ticketPrioritySchema.optional(),
+  status: ticketWriteStatusSchema.optional(),
+  assignee: ticketAssigneeSchema.optional(),
+  cause: ticketCauseSchema.optional(),
+  includeInReports: ticketIncludeInReportsSchema.optional(),
+  fieldService: ticketFieldServiceSchema.optional()
+};
+
 export function registerTicketTools(
   server: McpServer,
   ctx: ToolContext,
   options: ServerOptions
 ): void {
-  const { client, ensureCredentials, withAuditLog, handleApiError } = ctx;
+  const { client, ensureCredentials, withAuditLog, handleApiError, rangeError } = ctx;
 
   // Tool: get_tickets
   server.registerTool(
     "get_tickets",
     {
       title: "List tickets",
-      description: "List support tickets for a specific system or general.",
+      description:
+        "List VCOM tickets. All filters are optional; arrays match any of the given values. Status accepts custom statuses.",
       inputSchema: {
         systemKey: systemKeySchema.optional(),
-        status: ticketStatusSchema,
-        limit: limitSchema
+        status: z.array(ticketFilterStatusSchema).optional(),
+        priority: z.array(ticketPrioritySchema).optional(),
+        severity: z.array(ticketSeveritySchema).optional(),
+        assignee: ticketAssigneeSchema.optional(),
+        createdFrom: dateSchema.optional().describe("createdAt[from] (YYYY-MM-DD or ISO 8601)."),
+        createdTo: dateSchema.optional().describe("createdAt[to] (YYYY-MM-DD or ISO 8601)."),
+        lastChangedFrom: dateSchema
+          .optional()
+          .describe("lastChangedAt[from] (YYYY-MM-DD or ISO 8601)."),
+        lastChangedTo: dateSchema.optional().describe("lastChangedAt[to] (YYYY-MM-DD or ISO 8601).")
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, status, limit }) => {
+    async (filters) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
-      return withAuditLog("get_tickets", { systemKey, status, limit }, async () => {
+      const invalidRange =
+        rangeError("createdFrom", "createdTo", filters.createdFrom, filters.createdTo) ??
+        rangeError(
+          "lastChangedFrom",
+          "lastChangedTo",
+          filters.lastChangedFrom,
+          filters.lastChangedTo
+        );
+      if (invalidRange) return invalidRange;
+
+      return withAuditLog("get_tickets", { ...filters }, async () => {
         try {
-          const tickets = await client.getTickets({ systemKey, status, limit });
+          const tickets = await client.getTickets(filters);
           return jsonResult(tickets);
         } catch (error) {
           return handleApiError(error, "get_tickets", "get_tickets");
@@ -68,25 +109,32 @@ export function registerTicketTools(
       "create_ticket",
       {
         title: "Create ticket",
-        description: "Writes to VCOM: create a new support ticket.",
+        description:
+          "Writes to VCOM: create a ticket. createdAt defaults to the current time. Returns the new ticketId.",
         inputSchema: {
           systemKey: systemKeySchema,
-          title: ticketTitleSchema,
-          description: ticketDescriptionSchema,
-          priority: prioritySchema
+          designation: ticketDesignationSchema,
+          createdAt: dateSchema
+            .optional()
+            .describe("Creation date (YYYY-MM-DD or ISO 8601). Defaults to now."),
+          ...writableTicketFields
         },
         annotations: WRITE_CREATE_ANNOTATIONS
       },
-      async ({ systemKey, title, description, priority }) => {
+      async ({ createdAt, ...fields }) => {
         const configError = ensureCredentials();
         if (configError) return configError;
 
+        const body = omitUndefined({
+          ...fields,
+          createdAt: createdAt ?? new Date().toISOString()
+        });
         return withAuditLog(
           "create_ticket",
-          { systemKey, title: title.substring(0, 50) },
+          { systemKey: body.systemKey, designation: body.designation.substring(0, 50) },
           async () => {
             try {
-              const result = await client.createTicket({ systemKey, title, description, priority });
+              const result = await client.createTicket(body);
               return jsonResult(result);
             } catch (error) {
               return handleApiError(error, "create_ticket", "create_ticket");
@@ -101,28 +149,35 @@ export function registerTicketTools(
       "update_ticket",
       {
         title: "Update ticket",
-        description: "Writes to VCOM: update an existing support ticket.",
+        description:
+          "Writes to VCOM: update fields of an existing ticket. Only the given fields change.",
         inputSchema: {
           ticketId: idSchema(100).describe("The ID of the ticket to update."),
-          status: ticketStatusSchema,
-          title: z.string().min(1).max(255).optional().describe("New title (1-255 characters)."),
-          description: z
-            .string()
-            .min(1)
-            .max(5000)
+          designation: ticketDesignationSchema.optional(),
+          rectifiedAt: dateSchema
             .optional()
-            .describe("New description (1-5000 characters).")
+            .describe("Date the problem was rectified (YYYY-MM-DD or ISO 8601)."),
+          ...writableTicketFields
         },
         annotations: WRITE_UPDATE_ANNOTATIONS
       },
-      async ({ ticketId, status, title, description }) => {
+      async ({ ticketId, ...rawFields }) => {
         const configError = ensureCredentials();
         if (configError) return configError;
 
-        return withAuditLog("update_ticket", { ticketId, status }, async () => {
+        const fields = omitUndefined(rawFields);
+        const fieldNames = Object.keys(fields);
+        if (fieldNames.length === 0) {
+          return {
+            isError: true,
+            content: [{ type: "text" as const, text: NO_UPDATE_FIELDS_MESSAGE }]
+          };
+        }
+
+        return withAuditLog("update_ticket", { ticketId, fields: fieldNames }, async () => {
           try {
-            const result = await client.updateTicket({ ticketId, status, title, description });
-            return jsonResult(result);
+            await client.updateTicket({ ticketId, ...fields });
+            return jsonResult({ ticketId, updated: true });
           } catch (error) {
             return handleApiError(error, "update_ticket", "update_ticket");
           }

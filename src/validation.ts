@@ -63,36 +63,59 @@ export const idSchema = (maxLength: number) =>
 
 export const systemKeySchema = idSchema(100).describe("The unique key of the system.");
 
-export const limitSchema = z
-  .number()
-  .int()
-  .min(1)
-  .max(1000)
-  .optional()
-  .describe("Max number of items to return (1-1000).");
-
-export const ticketTitleSchema = z
+export const ticketDesignationSchema = z
   .string()
   .min(1)
   .max(255)
-  .describe("Title of the ticket (1-255 characters).");
+  .describe("VCOM designation (title) of the ticket (1-255 characters).");
 
 export const ticketDescriptionSchema = z
   .string()
-  .min(1)
   .max(5000)
-  .describe("Detailed description of the issue (1-5000 characters).");
+  .describe("VCOM description of the ticket (max 5000 characters).");
 
-export const ticketStatusSchema = z
+export const ticketSummarySchema = z
   .string()
-  .max(50)
-  .optional()
-  .describe("Ticket status (e.g., 'open', 'closed').");
+  .max(5000)
+  .describe("VCOM summary of the ticket (max 5000 characters).");
 
-export const prioritySchema = z
-  .enum(["low", "normal", "high", "critical"])
-  .optional()
-  .describe("Priority level.");
+export const ticketPrioritySchema = z
+  .enum(["low", "normal", "high", "urgent"])
+  .describe("Ticket priority: low, normal, high or urgent.");
+
+export const ticketSeveritySchema = z
+  .enum(["normal", "high", "critical"])
+  .describe("Ticket severity: normal, high or critical.");
+
+export const ticketWriteStatusSchema = z
+  .enum(["open", "closed", "assigned", "inProgress"])
+  .describe("Ticket status: open, closed, assigned or inProgress.");
+
+export const ticketFilterStatusSchema = z
+  .string()
+  .min(1)
+  .max(50)
+  .describe("Ticket status. Known values: open, closed, deleted, assigned, inProgress.");
+
+export const ticketAssigneeSchema = z
+  .string()
+  .min(1)
+  .max(100)
+  .describe("Username of the person assigned to the ticket (max 100 characters).");
+
+export const ticketCauseSchema = z
+  .string()
+  .min(1)
+  .max(255)
+  .describe("Ticket cause (max 255 characters). Must be a cause known to VCOM.");
+
+export const ticketIncludeInReportsSchema = z
+  .enum(["no", "detail", "summary"])
+  .describe("Report inclusion: no, detail or summary.");
+
+export const ticketFieldServiceSchema = z
+  .boolean()
+  .describe("Whether the ticket requires a field service visit.");
 
 export const measurementResolutionSchema = z.enum([
   "interval",
