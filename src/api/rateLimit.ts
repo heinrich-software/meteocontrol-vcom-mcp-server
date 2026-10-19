@@ -1,6 +1,11 @@
 /** Longest time a request waits for a rate limit window to reset (window is 60 s). */
 export const MAX_RATE_LIMIT_WAIT_MS = 65_000;
 
+/** How long the daily quota stays blocked when the response has no usable reset time. */
+export const QUOTA_FALLBACK_BLOCK_MS = 60_000;
+/** Longest time the daily quota stays blocked. */
+export const MAX_QUOTA_BLOCK_MS = 86_400_000;
+
 export interface RateLimitInfo {
   remainingMinute: number | null;
   /** Epoch ms at which the minute window resets, or null if absent or unparsable. */
@@ -8,6 +13,8 @@ export interface RateLimitInfo {
   remainingDay: number | null;
   /** Day reset header exactly as the server sent it. */
   resetDayRaw: string | null;
+  /** Epoch ms of the response `Date` header, or null if absent or unparsable. */
+  serverDate: number | null;
 }
 
 /** Thrown when the daily request quota is used up. Retrying before the reset is pointless. */
@@ -45,7 +52,8 @@ export function parseRateLimit(headers: unknown): RateLimitInfo {
     remainingMinute: parseCount(readHeader(headers, "x-ratelimit-remaining-minute")),
     resetMinute: parseDate(readHeader(headers, "x-ratelimit-reset-minute")),
     remainingDay: parseCount(readHeader(headers, "x-ratelimit-remaining-day")),
-    resetDayRaw: readHeader(headers, "x-ratelimit-reset-day")
+    resetDayRaw: readHeader(headers, "x-ratelimit-reset-day"),
+    serverDate: parseDate(readHeader(headers, "date"))
   };
 }
 
@@ -66,6 +74,18 @@ export function blockedUntil(
   exceeded: boolean
 ): number | null {
   if (!exceeded && info.remainingMinute !== 0) return null;
-  const wait = waitUntilMs(info.resetMinute, now, capMs);
+  const wait = waitUntilMs(info.resetMinute, info.serverDate ?? now, capMs);
   return wait > 0 ? now + wait : null;
+}
+
+/**
+ * Epoch ms until which no request may start because the daily quota is used up.
+ * The reset is measured against the server `Date` header when present, so a skewed local
+ * clock does not matter. A missing or unparsable reset blocks for 60 seconds. The block is capped at 24 hours.
+ */
+export function dailyQuotaBlockedUntil(info: RateLimitInfo, now: number): number {
+  const reset = parseDate(info.resetDayRaw);
+  if (reset === null) return now + QUOTA_FALLBACK_BLOCK_MS;
+  const wait = reset - (info.serverDate ?? now);
+  return now + Math.min(wait, MAX_QUOTA_BLOCK_MS);
 }

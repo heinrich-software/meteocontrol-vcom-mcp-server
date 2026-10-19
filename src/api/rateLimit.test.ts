@@ -1,4 +1,10 @@
-import { QuotaExhaustedError, blockedUntil, parseRateLimit, waitUntilMs } from "./rateLimit";
+import {
+  QuotaExhaustedError,
+  blockedUntil,
+  dailyQuotaBlockedUntil,
+  parseRateLimit,
+  waitUntilMs
+} from "./rateLimit";
 
 const RESET_MINUTE = "Thu, 25 Feb 2016 10:32:57 GMT";
 const RESET_DAY = "Fri, 26 Feb 2016 10:31:31 GMT";
@@ -9,14 +15,16 @@ describe("parseRateLimit", () => {
       "x-ratelimit-remaining-minute": "0",
       "x-ratelimit-reset-minute": RESET_MINUTE,
       "x-ratelimit-remaining-day": "328",
-      "x-ratelimit-reset-day": RESET_DAY
+      "x-ratelimit-reset-day": RESET_DAY,
+      date: "Thu, 25 Feb 2016 10:32:27 GMT"
     });
 
     expect(info).toEqual({
       remainingMinute: 0,
       resetMinute: Date.parse(RESET_MINUTE),
       remainingDay: 328,
-      resetDayRaw: RESET_DAY
+      resetDayRaw: RESET_DAY,
+      serverDate: Date.parse("Thu, 25 Feb 2016 10:32:27 GMT")
     });
   });
 
@@ -39,7 +47,8 @@ describe("parseRateLimit", () => {
       remainingMinute: null,
       resetMinute: null,
       remainingDay: null,
-      resetDayRaw: null
+      resetDayRaw: null,
+      serverDate: null
     };
     expect(parseRateLimit(undefined)).toEqual(empty);
     expect(parseRateLimit(null)).toEqual(empty);
@@ -48,7 +57,8 @@ describe("parseRateLimit", () => {
     expect(
       parseRateLimit({
         "x-ratelimit-remaining-minute": "many",
-        "x-ratelimit-reset-minute": "not a date"
+        "x-ratelimit-reset-minute": "not a date",
+        date: "yesterday"
       })
     ).toEqual(empty);
   });
@@ -70,11 +80,16 @@ describe("waitUntilMs", () => {
 });
 
 describe("blockedUntil", () => {
-  const info = (remainingMinute: number | null, resetMinute: number | null) => ({
+  const info = (
+    remainingMinute: number | null,
+    resetMinute: number | null,
+    serverDate: number | null = null
+  ) => ({
     remainingMinute,
     resetMinute,
     remainingDay: null,
-    resetDayRaw: null
+    resetDayRaw: null,
+    serverDate
   });
 
   it("blocks until the reset when the minute window is used up", () => {
@@ -96,6 +111,69 @@ describe("blockedUntil", () => {
 
   it("applies the cap", () => {
     expect(blockedUntil(info(0, 1_000_000), 10_000, 65_000, false)).toBe(75_000);
+  });
+
+  it("measures the wait against the server clock when the local clock is behind", () => {
+    const now = 1_000_000;
+    const serverDate = now + 3_600_000;
+    expect(blockedUntil(info(0, serverDate + 30_000, serverDate), now, 65_000, false)).toBe(
+      now + 30_000
+    );
+  });
+
+  it("measures the wait against the server clock when the local clock is ahead", () => {
+    const now = 10_000_000;
+    const serverDate = now - 3_600_000;
+    expect(blockedUntil(info(0, serverDate + 30_000, serverDate), now, 65_000, true)).toBe(
+      now + 30_000
+    );
+  });
+
+  it("falls back to the local clock without a Date header", () => {
+    expect(blockedUntil(info(0, 40_000, null), 10_000, 65_000, false)).toBe(40_000);
+  });
+
+  it("does not block when the reset is not after the server time", () => {
+    const serverDate = 5_000_000;
+    expect(blockedUntil(info(0, serverDate - 1, serverDate), 0, 65_000, true)).toBeNull();
+  });
+});
+
+describe("dailyQuotaBlockedUntil", () => {
+  const DAY_MS = 86_400_000;
+  const info = (resetDayRaw: string | null, serverDate: number | null = null) => ({
+    remainingMinute: null,
+    resetMinute: null,
+    remainingDay: 0,
+    resetDayRaw,
+    serverDate
+  });
+  const now = Date.parse("Thu, 25 Feb 2016 10:31:57 GMT");
+
+  it("blocks until the day reset", () => {
+    expect(dailyQuotaBlockedUntil(info(RESET_DAY), now)).toBe(Date.parse(RESET_DAY));
+  });
+
+  it("uses the server clock for the day reset", () => {
+    const serverDate = now + 3_600_000;
+    const resetDay = new Date(serverDate + 2 * 3_600_000).toUTCString();
+    expect(dailyQuotaBlockedUntil(info(resetDay, serverDate), now)).toBe(now + 2 * 3_600_000);
+  });
+
+  it("blocks for 60 seconds when the reset is missing or unparsable", () => {
+    expect(dailyQuotaBlockedUntil(info(null), now)).toBe(now + 60_000);
+    expect(dailyQuotaBlockedUntil(info("soon"), now)).toBe(now + 60_000);
+  });
+
+  it("caps the block at 24 hours", () => {
+    const farReset = new Date(now + 10 * DAY_MS).toUTCString();
+    expect(dailyQuotaBlockedUntil(info(farReset), now)).toBe(now + DAY_MS);
+  });
+
+  it("does not block for a reset in the past", () => {
+    expect(dailyQuotaBlockedUntil(info("Wed, 24 Feb 2016 10:00:00 GMT"), now)).toBeLessThanOrEqual(
+      now
+    );
   });
 });
 

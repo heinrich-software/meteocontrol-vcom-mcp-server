@@ -29,16 +29,17 @@ export class MeasurementsClient extends BaseClient {
     const path = (ids: string[]) =>
       `/systems/${this.encode(params.systemKey)}/basics/abbreviations/${ids.map(this.encode).join(",")}/measurements`;
 
-    // Requests are queued and throttled by HttpSession
-    const responses = await Promise.all(
-      chunk(types, MAX_ABBREVIATIONS_PER_REQUEST).map((ids) =>
-        this._get<MeasurementResponse>(path(ids), {
+    // Sequential, so a failing chunk (e.g. an exhausted quota) stops further requests.
+    const responses = [];
+    for (const ids of chunk(types, MAX_ABBREVIATIONS_PER_REQUEST)) {
+      responses.push(
+        await this._get<MeasurementResponse>(path(ids), {
           from: params.startDate,
           to: params.endDate,
           resolution: params.resolution
         })
-      )
-    );
+      );
+    }
 
     const byType = new Map<string, unknown>();
     for (const response of responses) {
@@ -51,7 +52,8 @@ export class MeasurementsClient extends BaseClient {
     for (const type of types) {
       const points = byType.get(type);
       if (!Array.isArray(points)) continue;
-      for (const point of points as Array<{ timestamp: string; value: unknown }>) {
+      for (const point of points as Array<{ timestamp: string; value: unknown } | null>) {
+        if (!point || typeof point !== "object") continue;
         measurements.push({
           timestamp: point.timestamp,
           type,

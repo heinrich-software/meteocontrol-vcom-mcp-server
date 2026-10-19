@@ -208,6 +208,71 @@ describe("MeasurementsClient", () => {
       expect(result.measurements.map((m) => m.type)).toEqual(types);
     });
 
+    it("requests chunks one after another in order", async () => {
+      const types = Array.from({ length: 11 }, (_, i) => `A${i + 1}`);
+      let running = 0;
+      let maxRunning = 0;
+      const paths: string[] = [];
+      const get = jest.fn(async (path: string) => {
+        paths.push(path);
+        running += 1;
+        maxRunning = Math.max(maxRunning, running);
+        await Promise.resolve();
+        running -= 1;
+        return { data: { data: {} } };
+      });
+
+      await new MeasurementsClient({ get } as unknown as HttpSession).getMeasurements({
+        systemKey: "S1",
+        startDate: range.from,
+        endDate: range.to,
+        measurementType: types
+      });
+
+      expect(maxRunning).toBe(1);
+      expect(paths).toEqual([
+        "/systems/S1/basics/abbreviations/A1,A2,A3,A4,A5/measurements",
+        "/systems/S1/basics/abbreviations/A6,A7,A8,A9,A10/measurements",
+        "/systems/S1/basics/abbreviations/A11/measurements"
+      ]);
+    });
+
+    it("stops at the first failing chunk without requesting the rest", async () => {
+      const failure = new Error("boom");
+      const get = jest.fn().mockRejectedValueOnce(failure).mockResolvedValue({ data: {} });
+      const types = Array.from({ length: 12 }, (_, i) => `A${i + 1}`);
+
+      await expect(
+        new MeasurementsClient({ get } as unknown as HttpSession).getMeasurements({
+          systemKey: "S1",
+          startDate: range.from,
+          endDate: range.to,
+          measurementType: types
+        })
+      ).rejects.toBe(failure);
+
+      expect(get).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips null and non-object elements inside a measurement array", async () => {
+      const { session } = createSession({
+        data: {
+          A: [null, 5, "x", { timestamp: "t1", value: 1 }, undefined]
+        }
+      });
+
+      const result = await new MeasurementsClient(session).getMeasurements({
+        systemKey: "S1",
+        startDate: range.from,
+        endDate: range.to,
+        measurementType: ["A"]
+      });
+
+      expect(result.measurements).toEqual([
+        { timestamp: "t1", type: "A", value: 1, systemKey: "S1" }
+      ]);
+    });
+
     it("merges by requested type order, then by returned timestamp order", async () => {
       const { session } = sessionFor(() => ({
         data: {

@@ -3,6 +3,7 @@ import {
   MAX_RATE_LIMIT_WAIT_MS,
   QuotaExhaustedError,
   blockedUntil,
+  dailyQuotaBlockedUntil,
   parseRateLimit
 } from "./rateLimit";
 import { TtlCache } from "./TtlCache";
@@ -76,7 +77,7 @@ function isPositiveNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
-/** True if the OAuth endpoint rejected the grant itself (400 or 401). */
+/** True if the OAuth endpoint rejected the grant itself (400 `invalid_grant` or 401). */
 function isAuthRejection(error: unknown): boolean {
   if (!axios.isAxiosError(error)) return false;
   const status = error.response?.status;
@@ -98,6 +99,8 @@ export class HttpSession {
   private loginPromise: Promise<void> | null = null;
   private lastRequestTime: number = 0;
   private rateLimitedUntil: number = 0;
+  private quotaExhaustedUntil: number = 0;
+  private quotaResetRaw: string | null = null;
   private readonly cache: TtlCache | null;
 
   constructor(apiKey: string, config: VcomClientConfig = {}) {
@@ -227,7 +230,7 @@ export class HttpSession {
       });
       this.invalidCredentialsAt = null;
     } catch (error) {
-      if (axios.isAxiosError(error) && error.response?.status === 401) {
+      if (isAuthRejection(error)) {
         this.invalidCredentialsAt = Date.now();
         throw new Error(INVALID_CREDENTIALS_MESSAGE);
       }
@@ -329,9 +332,18 @@ export class HttpSession {
     return this.config.retryStatusCodes.includes(error.response.status);
   }
 
-  private throwIfDailyQuotaExhausted(error: AxiosError): void {
-    const { remainingDay, resetDayRaw } = parseRateLimit(error.response?.headers);
-    if (remainingDay === 0) throw new QuotaExhaustedError(resetDayRaw);
+  /** Remembers an exhausted daily quota. Returns true if the response reported one. */
+  private trackDailyQuota(response: { headers?: unknown } | undefined): boolean {
+    if (!response) return false;
+    const info = parseRateLimit(response.headers);
+    if (info.remainingDay !== 0) return false;
+    this.quotaExhaustedUntil = dailyQuotaBlockedUntil(info, Date.now());
+    this.quotaResetRaw = info.resetDayRaw;
+    return true;
+  }
+
+  private throwIfQuotaBlocked(): void {
+    if (Date.now() < this.quotaExhaustedUntil) throw new QuotaExhaustedError(this.quotaResetRaw);
   }
 
   private async executeWithRetry<T>(
@@ -342,8 +354,12 @@ export class HttpSession {
 
     for (let attempt = 1; attempt <= this.config.maxRetries; attempt++) {
       try {
+        this.throwIfQuotaBlocked();
         await this.throttle();
+        // A request queued behind the throttle must not go out once the quota is used up.
+        this.throwIfQuotaBlocked();
         const response = await operation();
+        this.trackDailyQuota(response);
         this.trackRateLimit(response, false);
         return response;
       } catch (error) {
@@ -351,7 +367,8 @@ export class HttpSession {
           lastError = error;
           const exceeded = error.response?.status === 429;
           // Daily quota first: the minute window is irrelevant once the day is used up.
-          if (exceeded) this.throwIfDailyQuotaExhausted(error);
+          const quotaExhausted = this.trackDailyQuota(error.response);
+          if (exceeded && quotaExhausted) throw new QuotaExhaustedError(this.quotaResetRaw);
           const waitsForReset = this.trackRateLimit(error.response, exceeded);
           if (this.shouldRetry(method, error, attempt)) {
             // The throttle already holds the retry back until the minute window resets.
