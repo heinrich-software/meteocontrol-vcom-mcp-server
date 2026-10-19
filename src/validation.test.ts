@@ -179,7 +179,7 @@ describe("spanError", () => {
   test("interval allows 31 days and rejects 31 days plus one second", () => {
     expect(spanError(from, at(31 * DAY), MAX_SPAN.interval, "interval")).toBeNull();
     expect(spanError(from, at(31 * DAY + 1000), MAX_SPAN.interval, "interval")).toBe(
-      'Invalid range: the maximum span for resolution "interval" is 31 days.'
+      'Invalid range: the maximum span for resolution "interval" is 31 days. Split the range or use a coarser resolution.'
     );
   });
 
@@ -233,7 +233,7 @@ describe("forecast validation", () => {
     const from = now - 40 * DAY;
     expect(forecastWindowError(at(from), at(from + 31 * DAY), now)).toBeNull();
     expect(forecastWindowError(at(from), at(from + 31 * DAY + 1000), now)).toBe(
-      "Invalid range: the maximum span for forecasts is 1 month."
+      "Invalid range: the maximum span for forecasts is 1 month. Split the range."
     );
   });
 
@@ -279,16 +279,23 @@ describe("device and analytics schemas", () => {
     ]);
   });
 
+  test("split-only limits omit the coarser-resolution hint", () => {
+    const from = "2026-01-01T00:00:00Z";
+    expect(spanError(from, "2026-01-02T00:00:01Z", BULK_MAX_SPAN, "interval")).toBe(
+      'Invalid range: the maximum span for resolution "interval" is 24 hours. Split the range.'
+    );
+  });
+
   test("minute span allows 1 day and rejects one second more", () => {
     const from = "2026-01-01T00:00:00Z";
     expect(spanError(from, "2026-01-02T00:00:00Z", MAX_SPAN.minute, "minute")).toBeNull();
     expect(spanError(from, "2026-01-02T00:00:01Z", MAX_SPAN.minute, "minute")).toBe(
-      'Invalid range: the maximum span for resolution "minute" is 1 day.'
+      'Invalid range: the maximum span for resolution "minute" is 1 day. Split the range or use a coarser resolution.'
     );
   });
 
   test("STATUS_MAX_SPAN is 24 hours", () => {
-    expect(STATUS_MAX_SPAN).toEqual({ ms: 86_400_000, label: "24 hours" });
+    expect(STATUS_MAX_SPAN).toEqual({ ms: 86_400_000, label: "24 hours", splitOnly: true });
   });
 
   test("dateOnlySchema accepts calendar dates only", () => {

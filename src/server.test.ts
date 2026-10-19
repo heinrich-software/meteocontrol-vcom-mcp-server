@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer, ServerOptions } from "./server";
+import { SERVER_INSTRUCTIONS } from "./prompts";
 import { VcomClient } from "./api/vcomClient";
 import { QuotaExhaustedError } from "./api/HttpSession";
 import { Logger } from "./utils/logger";
@@ -78,6 +79,63 @@ describe("MCP server", () => {
       expect(tool.annotations?.idempotentHint).toBeUndefined();
       expect(tool.title).toBeTruthy();
     }
+  });
+
+  test("every tool has a well-formed description and a title", async () => {
+    const client = await setup({}, { enableWriteTools: true });
+    const { tools } = await client.listTools();
+    expect(tools).toHaveLength(30);
+    for (const tool of tools) {
+      const description = tool.description ?? "";
+      expect(description.trim()).not.toBe("");
+      expect(description.length).toBeLessThanOrEqual(600);
+      expect(description).toMatch(/^[^.]+[.]( |$)/);
+      expect(tool.title).toBeTruthy();
+    }
+  });
+
+  test("review items are reflected in tool descriptions", async () => {
+    const client = await setup({});
+    const { tools } = await client.listTools();
+    const byName = new Map(tools.map((t) => [t.name, t]));
+    expect(byName.get("get_kpi_targets")?.description).toContain(
+      "PR targets pair with the calculations ID PR, availability targets with VFG."
+    );
+    expect(byName.get("get_yield_projection")?.description).toContain("get_forecast");
+    expect(byName.get("get_yield_projection")?.description).toContain("whole months");
+    expect(byName.get("get_environmental_savings")?.description).toContain("null");
+    const alarmSchema = byName.get("get_alarms")?.inputSchema as unknown as {
+      properties: { severity: { description?: string } };
+    };
+    expect(alarmSchema.properties.severity.description).toBeTruthy();
+  });
+
+  test("status device span error carries a fix hint", async () => {
+    const client = await setup({ getDeviceMeasurements: jest.fn() });
+    const result = await client.callTool({
+      name: "get_device_measurements",
+      arguments: {
+        systemKey: "ABC123",
+        deviceType: "statuses",
+        deviceIds: ["1"],
+        abbreviations: ["ST"],
+        from: "2026-02-01T00:00:00Z",
+        to: "2026-02-03T00:00:00Z"
+      }
+    });
+    expect(result.isError).toBe(true);
+    expect((result.content as Array<{ text: string }>)[0].text).toBe(
+      "Invalid range: the maximum span for status devices is 24 hours. Split the range."
+    );
+  });
+
+  test("server instructions explain ID discovery and are returned after connect", async () => {
+    const client = await setup({});
+    const instructions = client.getInstructions();
+    expect(instructions).toBe(SERVER_INSTRUCTIONS);
+    expect(instructions).toContain("get_systems");
+    expect(instructions).toContain("get_current_time");
+    expect(instructions).toContain("get_portfolio_measurements");
   });
 
   test("write tools appear only with enableWriteTools", async () => {
@@ -905,7 +963,9 @@ describe("MCP server", () => {
         }
       });
       expect(result.isError).toBe(true);
-      expect(textOf(result)).toBe("Invalid range: the maximum span for bulk requests is 24 hours.");
+      expect(textOf(result)).toBe(
+        "Invalid range: the maximum span for bulk requests is 24 hours. Split the range."
+      );
       expect(getDeviceBulkMeasurements).not.toHaveBeenCalled();
     });
 
@@ -1003,7 +1063,7 @@ describe("MCP server", () => {
       });
       expect(result.isError).toBe(true);
       expect(JSON.stringify(result.content)).toContain(
-        "Invalid range: the maximum span for forecasts is 1 month."
+        "Invalid range: the maximum span for forecasts is 1 month. Split the range."
       );
       expect(getForecast).not.toHaveBeenCalled();
     });

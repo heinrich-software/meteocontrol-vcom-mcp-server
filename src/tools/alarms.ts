@@ -27,7 +27,7 @@ export function registerAlarmTools(
     {
       title: "List alarms",
       description:
-        "List VCOM alarms (open by default) with type, component, severity, start, duration, affected power and losses. Returns at most the 1000 most recently updated alarms, so narrow with systemKey, status, severity or time filters. systemKey values come from get_systems; ticket IDs from get_tickets. All filters are optional; arrays match any of the given values.",
+        "List VCOM alarms (open by default) with type, component, severity, start, duration, affected power and losses. systemKey values come from get_systems and ticket IDs from get_tickets. Returns at most the 1000 most recently updated alarms, so narrow with systemKey, status, severity or time filters. All filters are optional; arrays match any given value.",
       inputSchema: {
         systemKey: z
           .array(systemKeySchema)
@@ -43,7 +43,8 @@ export function registerAlarmTools(
         severity: z
           .array(z.enum(["normal", "high", "critical"]))
           .min(1)
-          .optional(),
+          .optional()
+          .describe("Alarm severity: normal, high or critical. Pass several to match any."),
         alarmType: typeFilterSchema
           .optional()
           .describe("Alarm types such as total-outage or misproduction (1-20 values)."),

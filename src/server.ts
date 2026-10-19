@@ -13,6 +13,7 @@ import { registerTicketDetailTools } from "./tools/ticketDetails";
 import { registerTicketTools } from "./tools/tickets";
 import { registerUtilityTools } from "./tools/utility";
 import { registerResources } from "./tools/resources";
+import { SERVER_INSTRUCTIONS, registerPrompts } from "./prompts";
 
 export interface ServerOptions {
   enableWriteTools: boolean;
@@ -30,10 +31,10 @@ export function createServer(
   logger: Logger,
   options: ServerOptions = { enableWriteTools: false }
 ): McpServer {
-  const server = new McpServer({
-    name: "meteocontrol-vcom",
-    version: VERSION
-  });
+  const server = new McpServer(
+    { name: "meteocontrol-vcom", version: VERSION },
+    { instructions: SERVER_INSTRUCTIONS }
+  );
   const ctx = createToolContext(client, logger);
 
   registerSystemTools(server, ctx, options);
@@ -46,6 +47,7 @@ export function createServer(
   registerTicketDetailTools(server, ctx, options);
   registerUtilityTools(server, ctx, options);
   registerResources(server, ctx);
+  registerPrompts(server);
 
   return server;
 }

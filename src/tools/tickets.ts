@@ -64,7 +64,7 @@ export function registerTicketTools(
     {
       title: "List tickets",
       description:
-        "List VCOM tickets. All filters are optional; arrays match any of the given values. Status accepts custom statuses.",
+        "List VCOM tickets with status, priority, severity, assignee and timestamps. systemKey values come from get_systems; ticket IDs from this list feed get_ticket and get_alarms. All filters are optional; arrays match any given value, and status also accepts custom statuses.",
       inputSchema: {
         systemKey: systemKeySchema.optional(),
         status: z.array(ticketFilterStatusSchema).optional(),
@@ -118,7 +118,7 @@ export function registerTicketTools(
       {
         title: "Create ticket",
         description:
-          "Writes to VCOM: create a ticket. createdAt defaults to the current time. Returns the new ticketId.",
+          "Writes to VCOM: create a ticket and return its new ticketId. Get systemKey from get_systems and the cause values from get_ticket_causes. createdAt defaults to the current time.",
         inputSchema: {
           systemKey: systemKeySchema,
           designation: ticketDesignationSchema,
@@ -160,7 +160,7 @@ export function registerTicketTools(
       {
         title: "Update ticket",
         description:
-          "Writes to VCOM: update fields of an existing ticket. Only the given fields change.",
+          "Writes to VCOM: update fields of an existing ticket; only the given fields change. Get the ticket ID from get_tickets and the cause values from get_ticket_causes.",
         inputSchema: {
           ticketId: ticketIdSchema.describe(
             "The numeric ID of the ticket to update (digits only)."

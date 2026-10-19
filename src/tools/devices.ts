@@ -21,7 +21,7 @@ import type { ServerOptions } from "../server";
 import type { ToolContext, ToolErrorResult } from "./shared";
 
 const STATUS_RESOLUTION_ERROR = "Status devices do not support a resolution. Omit resolution.";
-const BULK_SPAN_ERROR = `Invalid range: the maximum span for bulk requests is ${BULK_MAX_SPAN.label}.`;
+const BULK_SPAN_ERROR = `Invalid range: the maximum span for bulk requests is ${BULK_MAX_SPAN.label}. Split the range.`;
 
 const deviceTypeField = deviceTypeSchema.describe(
   "Device type: inverters (DC/AC conversion), sensors (irradiance, temperature, wind), meters (energy/grid meters), statuses (status and alarm signals), stringboxes (DC string monitoring), trackers (solar tracker drives), batteries (storage systems) or power-plant-controllers (grid feed-in control)."
@@ -49,7 +49,7 @@ function deviceRangeError(
   if (isStatus) {
     return spanError(from, to, STATUS_MAX_SPAN, "interval")
       ? errorResult(
-          `Invalid range: the maximum span for status devices is ${STATUS_MAX_SPAN.label}.`
+          `Invalid range: the maximum span for status devices is ${STATUS_MAX_SPAN.label}. Split the range.`
         )
       : null;
   }
@@ -72,7 +72,7 @@ export function registerDeviceTools(
     {
       title: "List devices",
       description:
-        "List the devices of one type in a system, or return the details of one device when deviceId is set. Get systemKey from get_systems; the returned device IDs feed the other device tools.",
+        "List the devices of one type in a system, or return the details of one device when deviceId is set. Get systemKey from get_systems; the returned device IDs are the inputs of the other device tools.",
       inputSchema: {
         systemKey: systemKeySchema,
         deviceType: deviceTypeField,
@@ -139,7 +139,7 @@ export function registerDeviceTools(
     {
       title: "Get device measurements",
       description:
-        "Get measurements of selected devices and abbreviations for a time range. Get systemKey from get_systems, device IDs from get_devices and abbreviations from get_device_abbreviations. Max span depends on resolution: 1 day (minute), 31 days (interval to hour), 60 days (day), 1 year (month), unlimited (year); statuses allow 24 hours and no resolution.",
+        "Get measurements of selected devices and abbreviations for a time range. Get systemKey from get_systems, device IDs from get_devices and abbreviations from get_device_abbreviations. Max 10 devices and 5 abbreviations. Max span depends on resolution: 1 day (minute), 31 days (interval to hour), 60 days (day), 1 year (month), unlimited (year); statuses allow 24 hours and no resolution.",
       inputSchema: {
         systemKey: systemKeySchema,
         deviceType: deviceTypeField,
@@ -194,7 +194,7 @@ export function registerDeviceTools(
     {
       title: "Get device bulk measurements",
       description:
-        "Get measurements of many devices of one type in one call, grouped by timestamp. Get systemKey from get_systems, device IDs from get_devices and abbreviations from get_device_abbreviations. Time range is at most 24 hours.",
+        "Get measurements of many devices of one type in one call, grouped by timestamp. Get systemKey from get_systems, device IDs from get_devices and abbreviations from get_device_abbreviations. The time range is at most 24 hours.",
       inputSchema: {
         systemKey: systemKeySchema,
         deviceType: deviceTypeField,

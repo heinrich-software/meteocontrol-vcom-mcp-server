@@ -50,7 +50,7 @@ export function registerPortfolioTools(
     {
       title: "Get portfolio measurements",
       description:
-        'Get measurements of the selected abbreviations for every system the VCOM user can access, grouped by systemKey. Use it for rankings and comparisons instead of calling get_measurements per system. Get abbreviation IDs from get_portfolio_abbreviations; at most 5 per call. Values may be strings (for example "52.182") and are passed through unchanged. Max span 60 days (day) or 1 year (month); unlimited for year.',
+        'Get measurements of the selected abbreviations for every system the VCOM user can access, grouped by systemKey. Use it for rankings and comparisons instead of calling get_measurements per system. Get abbreviation IDs from get_portfolio_abbreviations; at most 5 per call. Values may be strings (for example "52.182"). Max span 60 days (day) or 1 year (month); unlimited for year.',
       inputSchema: {
         abbreviations: abbreviationsPerCallSchema.describe(
           "1–5 abbreviation IDs from get_portfolio_abbreviations."

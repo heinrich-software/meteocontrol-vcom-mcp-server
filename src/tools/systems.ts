@@ -18,7 +18,8 @@ export function registerSystemTools(
     "get_systems",
     {
       title: "List systems",
-      description: "Get a list of all systems the configured VCOM user can access.",
+      description:
+        "List all systems the configured VCOM user can access, each with its key. Call this first: the key is the systemKey input of every other system tool.",
       inputSchema: {},
       annotations: READ_ONLY_ANNOTATIONS
     },
@@ -42,7 +43,8 @@ export function registerSystemTools(
     "get_system_details",
     {
       title: "Get system details",
-      description: "Get detailed information for a specific system.",
+      description:
+        "Get the master data of one system as VCOM stores it. Get systemKey from get_systems.",
       inputSchema: {
         systemKey: systemKeySchema
       },
@@ -69,7 +71,7 @@ export function registerSystemTools(
     {
       title: "Get technical data",
       description:
-        "Get technical data for a system: nominal power in kWp, site area, panels, inverters and system configurations.",
+        "Get technical data of a system: nominal power in kWp, site area, panels, inverters and system configurations. Get systemKey from get_systems.",
       inputSchema: {
         systemKey: systemKeySchema
       },
@@ -95,7 +97,8 @@ export function registerSystemTools(
     "get_last_data_input",
     {
       title: "Get last data input",
-      description: "Check when the last data was received for a system.",
+      description:
+        "Get the timestamp of the last data VCOM received for a system; null means no data yet. Get systemKey from get_systems. Use it first to tell a data outage from a quiet system.",
       inputSchema: {
         systemKey: systemKeySchema
       },
@@ -121,7 +124,8 @@ export function registerSystemTools(
     "get_virtual_meters",
     {
       title: "List virtual meters",
-      description: "Get virtual meters for a system.",
+      description:
+        "List the virtual meters of a system with id, name and serial number. Get systemKey from get_systems; the meter id is the deviceId of get_virtual_meter_readings.",
       inputSchema: {
         systemKey: systemKeySchema
       },
@@ -147,7 +151,8 @@ export function registerSystemTools(
     "get_virtual_meter_readings",
     {
       title: "Get virtual meter readings",
-      description: "Get readings for a specific virtual meter.",
+      description:
+        "Get the readings (id, type auto or manual, timestamp, value) of one virtual meter. Get systemKey from get_systems and deviceId from get_virtual_meters. Without from and to, only the latest reading is returned.",
       inputSchema: {
         systemKey: systemKeySchema,
         deviceId: idSchema(100).describe("The ID of the virtual meter."),

@@ -216,7 +216,12 @@ export const abbreviationsPerCallSchema = z.array(abbreviationSchema).min(1).max
 
 const DAY_MS = 86_400_000;
 
-type SpanLimit = { ms: number; label: string };
+type SpanLimit = {
+  ms: number;
+  label: string;
+  /** True when a coarser resolution cannot lift the limit (bulk, status). */
+  splitOnly?: boolean;
+};
 
 /** Maximum from/to span per resolution; `null` means unlimited. */
 export const MAX_SPAN: Record<string, SpanLimit | null> = {
@@ -230,9 +235,9 @@ export const MAX_SPAN: Record<string, SpanLimit | null> = {
   year: null
 };
 
-export const BULK_MAX_SPAN: SpanLimit = { ms: DAY_MS, label: "24 hours" };
+export const BULK_MAX_SPAN: SpanLimit = { ms: DAY_MS, label: "24 hours", splitOnly: true };
 
-export const STATUS_MAX_SPAN: SpanLimit = { ms: DAY_MS, label: "24 hours" };
+export const STATUS_MAX_SPAN: SpanLimit = { ms: DAY_MS, label: "24 hours", splitOnly: true };
 
 /**
  * Returns an error message if the from/to span exceeds `limit`, otherwise null.
@@ -247,7 +252,10 @@ export function spanError(
   if (limit === null) return null;
   const span = Date.parse(normalizeDate(to)) - Date.parse(normalizeDate(from));
   if (span <= limit.ms) return null;
-  return `Invalid range: the maximum span for resolution "${resolution}" is ${limit.label}.`;
+  const hint = limit.splitOnly
+    ? "Split the range."
+    : "Split the range or use a coarser resolution.";
+  return `Invalid range: the maximum span for resolution "${resolution}" is ${limit.label}. ${hint}`;
 }
 
 const FORECAST_MAX_SPAN: SpanLimit = { ms: 31 * DAY_MS, label: "1 month" };
@@ -270,7 +278,7 @@ export function forecastWindowError(
 ): string | null {
   if (from === undefined || to === undefined) return null;
   if (spanError(from, to, FORECAST_MAX_SPAN, "forecast")) {
-    return `Invalid range: the maximum span for forecasts is ${FORECAST_MAX_SPAN.label}.`;
+    return `Invalid range: the maximum span for forecasts is ${FORECAST_MAX_SPAN.label}. Split the range.`;
   }
   if (Date.parse(normalizeDate(to)) > now + FORECAST_MAX_FUTURE_MS) {
     return "Forecasts are limited to 96 hours into the future.";
