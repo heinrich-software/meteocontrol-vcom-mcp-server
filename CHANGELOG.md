@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.4.0] - 2026-10-19
 
+First public release.
+
 ### Security
 - **BREAKING**: `create_ticket` and `update_ticket` are now opt-in. They are only registered when `METEOCONTROL_ENABLE_WRITE_TOOLS=true`. By default the server exposes 13 read-only tools. Set the variable in your client configuration to keep the old behavior.
 - Updated `@modelcontextprotocol/sdk` to `^1.32.1` and `axios` to `^1.20.0`. `npm audit --omit=dev --audit-level=high` reports no findings.
@@ -32,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The server closes cleanly on `SIGINT` and `SIGTERM`.
 - Added `npm run smoke`, a read-only check against the live API that prints only counts.
 - CI: dependency audit gate, format check, coverage thresholds (`npm run test:ci`), concurrency group and read-only permissions. The release workflow checks that the tag matches the `package.json` version. Added Dependabot for npm and GitHub Actions.
+- Added `CODE_OF_CONDUCT.md`, removed the stale manual script `tests/test_connection.ts`, and pinned GitHub Actions to commit SHAs.
 - Documentation updated: README, `docs/API.md` (annotations, `null` values, truncation, range rule), `docs/ARCHITECTURE.md` (`HttpSession`, retry policy), and a threat model in `SECURITY.md`.
 
 ## [1.3.0] - 2026-07-02
@@ -45,7 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README quickstart instructions for OpenAI Codex CLI and Google Gemini CLI
 
 ### Changed
-- First public release on npm and GitHub
+- Prepared the first public release (npm package metadata, MCP registry manifest)
 - Extracted createServer factory (src/server.ts) from entry point
 - docs/API.md now documents all 15 tools and 2 resources
 - Test files are excluded from the published npm package (dedicated tsconfig.build.json)
