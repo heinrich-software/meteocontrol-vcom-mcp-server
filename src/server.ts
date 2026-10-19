@@ -20,7 +20,30 @@ import {
  * Creates and configures the MCP server, registering all tools and resources
  * against the given VcomClient and Logger instances.
  */
-export function createServer(client: VcomClient, logger: Logger): McpServer {
+const READ_ONLY_ANNOTATIONS = { readOnlyHint: true, openWorldHint: true } as const;
+const LOCAL_READ_ONLY_ANNOTATIONS = { readOnlyHint: true, openWorldHint: false } as const;
+const WRITE_CREATE_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: true
+} as const;
+const WRITE_UPDATE_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  idempotentHint: true,
+  openWorldHint: true
+} as const;
+
+export interface ServerOptions {
+  enableWriteTools: boolean;
+}
+
+export function createServer(
+  client: VcomClient,
+  logger: Logger,
+  options: ServerOptions = { enableWriteTools: false }
+): McpServer {
   const server = new McpServer({
     name: "meteocontrol-vcom",
     version: "1.3.0"
@@ -194,10 +217,14 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
   }
 
   // Tool: get_systems
-  server.tool(
+  server.registerTool(
     "get_systems",
-    "Get a list of all systems associated with the API key.",
-    {},
+    {
+      title: "List systems",
+      description: "Get a list of all systems associated with the API key.",
+      inputSchema: {},
+      annotations: READ_ONLY_ANNOTATIONS
+    },
     async () => {
       const configError = ensureCredentials();
       if (configError) return configError;
@@ -214,11 +241,15 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
   );
 
   // Tool: get_system_details
-  server.tool(
+  server.registerTool(
     "get_system_details",
-    "Get detailed information for a specific system.",
     {
-      systemKey: systemKeySchema
+      title: "Get system details",
+      description: "Get detailed information for a specific system.",
+      inputSchema: {
+        systemKey: systemKeySchema
+      },
+      annotations: READ_ONLY_ANNOTATIONS
     },
     async ({ systemKey }) => {
       const configError = ensureCredentials();
@@ -236,18 +267,23 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
   );
 
   // Tool: get_measurements
-  server.tool(
+  server.registerTool(
     "get_measurements",
-    "Retrieve measurements for a specific system and time range.",
     {
-      systemKey: systemKeySchema,
-      startDate: dateSchema.describe("Start date in YYYY-MM-DD or ISO 8601 format."),
-      endDate: dateSchema.describe("End date in YYYY-MM-DD or ISO 8601 format."),
-      measurementType: z
-        .array(z.string().min(1).max(50))
-        .min(1)
-        .max(20)
-        .describe("List of measurement IDs to retrieve (e.g., '1_1_1'). Max 20 types.")
+      title: "Get measurements",
+      description:
+        "Retrieve measurements for a specific system and time range. Values may be null when VCOM reports no numeric value.",
+      inputSchema: {
+        systemKey: systemKeySchema,
+        startDate: dateSchema.describe("Start date in YYYY-MM-DD or ISO 8601 format."),
+        endDate: dateSchema.describe("End date in YYYY-MM-DD or ISO 8601 format."),
+        measurementType: z
+          .array(z.string().min(1).max(50))
+          .min(1)
+          .max(20)
+          .describe("List of measurement IDs to retrieve (e.g., '1_1_1'). Max 20 types.")
+      },
+      annotations: READ_ONLY_ANNOTATIONS
     },
     async ({ systemKey, startDate, endDate, measurementType }) => {
       const configError = ensureCredentials();
@@ -276,13 +312,17 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
   );
 
   // Tool: get_tickets
-  server.tool(
+  server.registerTool(
     "get_tickets",
-    "List support tickets for a specific system or general.",
     {
-      systemKey: systemKeySchema.optional(),
-      status: ticketStatusSchema,
-      limit: limitSchema
+      title: "List tickets",
+      description: "List support tickets for a specific system or general.",
+      inputSchema: {
+        systemKey: systemKeySchema.optional(),
+        status: ticketStatusSchema,
+        limit: limitSchema
+      },
+      annotations: READ_ONLY_ANNOTATIONS
     },
     async ({ systemKey, status, limit }) => {
       const configError = ensureCredentials();
@@ -299,70 +339,84 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
     }
   );
 
-  // Tool: create_ticket
-  server.tool(
-    "create_ticket",
-    "Create a new support ticket.",
-    {
-      systemKey: systemKeySchema,
-      title: ticketTitleSchema,
-      description: ticketDescriptionSchema,
-      priority: prioritySchema
-    },
-    async ({ systemKey, title, description, priority }) => {
-      const configError = ensureCredentials();
-      if (configError) return configError;
+  if (options.enableWriteTools) {
+    // Tool: create_ticket
+    server.registerTool(
+      "create_ticket",
+      {
+        title: "Create ticket",
+        description: "Writes to VCOM: create a new support ticket.",
+        inputSchema: {
+          systemKey: systemKeySchema,
+          title: ticketTitleSchema,
+          description: ticketDescriptionSchema,
+          priority: prioritySchema
+        },
+        annotations: WRITE_CREATE_ANNOTATIONS
+      },
+      async ({ systemKey, title, description, priority }) => {
+        const configError = ensureCredentials();
+        if (configError) return configError;
 
-      return withAuditLog(
-        "create_ticket",
-        { systemKey, title: title.substring(0, 50) },
-        async () => {
+        return withAuditLog(
+          "create_ticket",
+          { systemKey, title: title.substring(0, 50) },
+          async () => {
+            try {
+              const result = await client.createTicket({ systemKey, title, description, priority });
+              return jsonResult(result);
+            } catch (error) {
+              return handleApiError(error, "create_ticket", "create_ticket");
+            }
+          }
+        );
+      }
+    );
+
+    // Tool: update_ticket
+    server.registerTool(
+      "update_ticket",
+      {
+        title: "Update ticket",
+        description: "Writes to VCOM: update an existing support ticket.",
+        inputSchema: {
+          ticketId: z.string().min(1).max(100).describe("The ID of the ticket to update."),
+          status: ticketStatusSchema,
+          title: z.string().min(1).max(255).optional().describe("New title (1-255 characters)."),
+          description: z
+            .string()
+            .min(1)
+            .max(5000)
+            .optional()
+            .describe("New description (1-5000 characters).")
+        },
+        annotations: WRITE_UPDATE_ANNOTATIONS
+      },
+      async ({ ticketId, status, title, description }) => {
+        const configError = ensureCredentials();
+        if (configError) return configError;
+
+        return withAuditLog("update_ticket", { ticketId, status }, async () => {
           try {
-            const result = await client.createTicket({ systemKey, title, description, priority });
+            const result = await client.updateTicket({ ticketId, status, title, description });
             return jsonResult(result);
           } catch (error) {
-            return handleApiError(error, "create_ticket", "create_ticket");
+            return handleApiError(error, "update_ticket", "update_ticket");
           }
-        }
-      );
-    }
-  );
-
-  // Tool: update_ticket
-  server.tool(
-    "update_ticket",
-    "Update an existing support ticket.",
-    {
-      ticketId: z.string().min(1).max(100).describe("The ID of the ticket to update."),
-      status: ticketStatusSchema,
-      title: z.string().min(1).max(255).optional().describe("New title (1-255 characters)."),
-      description: z
-        .string()
-        .min(1)
-        .max(5000)
-        .optional()
-        .describe("New description (1-5000 characters).")
-    },
-    async ({ ticketId, status, title, description }) => {
-      const configError = ensureCredentials();
-      if (configError) return configError;
-
-      return withAuditLog("update_ticket", { ticketId, status }, async () => {
-        try {
-          const result = await client.updateTicket({ ticketId, status, title, description });
-          return jsonResult(result);
-        } catch (error) {
-          return handleApiError(error, "update_ticket", "update_ticket");
-        }
-      });
-    }
-  );
+        });
+      }
+    );
+  }
 
   // Tool: get_abbreviations
-  server.tool(
+  server.registerTool(
     "get_abbreviations",
-    "List available measurement abbreviations/types.",
-    {},
+    {
+      title: "List measurement abbreviations",
+      description: "List available measurement abbreviations/types.",
+      inputSchema: {},
+      annotations: READ_ONLY_ANNOTATIONS
+    },
     async () => {
       const configError = ensureCredentials();
       if (configError) return configError;
@@ -379,11 +433,15 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
   );
 
   // Tool: get_virtual_meters
-  server.tool(
+  server.registerTool(
     "get_virtual_meters",
-    "Get virtual meters for a system.",
     {
-      systemKey: systemKeySchema
+      title: "List virtual meters",
+      description: "Get virtual meters for a system.",
+      inputSchema: {
+        systemKey: systemKeySchema
+      },
+      annotations: READ_ONLY_ANNOTATIONS
     },
     async ({ systemKey }) => {
       const configError = ensureCredentials();
@@ -401,11 +459,15 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
   );
 
   // Tool: get_technical_data
-  server.tool(
+  server.registerTool(
     "get_technical_data",
-    "Get technical metadata for a system (serial numbers, labels, hardware info).",
     {
-      systemKey: systemKeySchema
+      title: "Get technical data",
+      description: "Get technical metadata for a system (serial numbers, labels, hardware info).",
+      inputSchema: {
+        systemKey: systemKeySchema
+      },
+      annotations: READ_ONLY_ANNOTATIONS
     },
     async ({ systemKey }) => {
       const configError = ensureCredentials();
@@ -423,11 +485,15 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
   );
 
   // Tool: get_last_data_input
-  server.tool(
+  server.registerTool(
     "get_last_data_input",
-    "Check when the last data was received for a system.",
     {
-      systemKey: systemKeySchema
+      title: "Get last data input",
+      description: "Check when the last data was received for a system.",
+      inputSchema: {
+        systemKey: systemKeySchema
+      },
+      annotations: READ_ONLY_ANNOTATIONS
     },
     async ({ systemKey }) => {
       const configError = ensureCredentials();
@@ -445,13 +511,17 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
   );
 
   // Tool: get_bulk_measurements
-  server.tool(
+  server.registerTool(
     "get_bulk_measurements",
-    "Retrieve bulk measurements for a system and time range.",
     {
-      systemKey: systemKeySchema,
-      from: dateSchema.describe("Start date/time in YYYY-MM-DD or ISO 8601 format."),
-      to: dateSchema.describe("End date/time in YYYY-MM-DD or ISO 8601 format.")
+      title: "Get bulk measurements",
+      description: "Retrieve bulk measurements for a system and time range.",
+      inputSchema: {
+        systemKey: systemKeySchema,
+        from: dateSchema.describe("Start date/time in YYYY-MM-DD or ISO 8601 format."),
+        to: dateSchema.describe("End date/time in YYYY-MM-DD or ISO 8601 format.")
+      },
+      annotations: READ_ONLY_ANNOTATIONS
     },
     async ({ systemKey, from, to }) => {
       const configError = ensureCredentials();
@@ -471,12 +541,16 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
   );
 
   // Tool: get_forecast
-  server.tool(
+  server.registerTool(
     "get_forecast",
-    "Get yield forecast for a system.",
     {
-      systemKey: systemKeySchema,
-      hoursIntoFuture: hoursIntoFutureSchema
+      title: "Get yield forecast",
+      description: "Get yield forecast for a system.",
+      inputSchema: {
+        systemKey: systemKeySchema,
+        hoursIntoFuture: hoursIntoFutureSchema
+      },
+      annotations: READ_ONLY_ANNOTATIONS
     },
     async ({ systemKey, hoursIntoFuture }) => {
       const configError = ensureCredentials();
@@ -497,14 +571,19 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
   );
 
   // Tool: get_satellite_irradiance
-  server.tool(
+  server.registerTool(
     "get_satellite_irradiance",
-    "Get satellite-based irradiance data for a system. Useful for performance analysis.",
     {
-      systemKey: systemKeySchema,
-      from: dateSchema.describe("Start date/time in YYYY-MM-DD or ISO 8601 format."),
-      to: dateSchema.describe("End date/time in YYYY-MM-DD or ISO 8601 format."),
-      resolution: resolutionSchema
+      title: "Get satellite irradiance",
+      description:
+        "Get satellite-based irradiance data for a system. Useful for performance analysis.",
+      inputSchema: {
+        systemKey: systemKeySchema,
+        from: dateSchema.describe("Start date/time in YYYY-MM-DD or ISO 8601 format."),
+        to: dateSchema.describe("End date/time in YYYY-MM-DD or ISO 8601 format."),
+        resolution: resolutionSchema
+      },
+      annotations: READ_ONLY_ANNOTATIONS
     },
     async ({ systemKey, from, to, resolution }) => {
       const configError = ensureCredentials();
@@ -528,15 +607,21 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
   );
 
   // Tool: get_virtual_meter_readings
-  server.tool(
+  server.registerTool(
     "get_virtual_meter_readings",
-    "Get readings for a specific virtual meter.",
     {
-      systemKey: systemKeySchema,
-      deviceId: z.string().min(1).max(100).describe("The ID of the virtual meter."),
-      from: dateSchema.optional().describe("Optional start date in YYYY-MM-DD or ISO 8601 format."),
-      to: dateSchema.optional().describe("Optional end date in YYYY-MM-DD or ISO 8601 format."),
-      type: z.enum(["all", "auto", "manual"]).optional().describe("Filter by reading type.")
+      title: "Get virtual meter readings",
+      description: "Get readings for a specific virtual meter.",
+      inputSchema: {
+        systemKey: systemKeySchema,
+        deviceId: z.string().min(1).max(100).describe("The ID of the virtual meter."),
+        from: dateSchema
+          .optional()
+          .describe("Optional start date in YYYY-MM-DD or ISO 8601 format."),
+        to: dateSchema.optional().describe("Optional end date in YYYY-MM-DD or ISO 8601 format."),
+        type: z.enum(["all", "auto", "manual"]).optional().describe("Filter by reading type.")
+      },
+      annotations: READ_ONLY_ANNOTATIONS
     },
     async ({ systemKey, deviceId, from, to, type }) => {
       const configError = ensureCredentials();
@@ -570,10 +655,15 @@ export function createServer(client: VcomClient, logger: Logger): McpServer {
   );
 
   // Tool: get_current_time
-  server.tool(
+  server.registerTool(
     "get_current_time",
-    "Returns the current UTC time. Use this to calculate start and end dates when the user asks for relative time ranges (e.g., 'last 2 days').",
-    {},
+    {
+      title: "Get current UTC time",
+      description:
+        "Returns the current UTC time. Use this to calculate start and end dates when the user asks for relative time ranges (e.g., 'last 2 days').",
+      inputSchema: {},
+      annotations: LOCAL_READ_ONLY_ANNOTATIONS
+    },
     async () => {
       return withAuditLog("get_current_time", {}, async () => {
         return {
