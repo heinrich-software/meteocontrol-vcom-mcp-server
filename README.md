@@ -7,34 +7,40 @@ A Model Context Protocol (MCP) server for the MeteoControl VCOM API. This server
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-reference-blue.svg)](docs/API.md)
 [![Architecture](https://img.shields.io/badge/architecture-modular-green.svg)](docs/ARCHITECTURE.md)
-[![Changelog](https://img.shields.io/badge/changelog-v1.2.0-orange.svg)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/changelog-v1.4.0-orange.svg)](CHANGELOG.md)
 
 ## Features
 
 - **Systems**: List assigned systems and retrieve technical metadata (serial numbers, labels).
 - **Measurements**: Fetch energy, power, and other data (standard or bulk retrieval).
 - **Forecasts**: Access yield forecasts for your systems.
-- **Tickets**: Manage support tickets (list, create, update).
+- **Tickets**: List support tickets. Creating and updating tickets is disabled by default and must be enabled explicitly (see [Write tools](#write-tools-opt-in)).
 - **Virtual Meters**: Access virtual meter configurations and readings.
 - **Production Ready**: Includes rate limiting, stderr logging, and resource-based state management.
+- **Read-only by default**: 13 read-only tools are registered by default. The two write tools (`create_ticket`, `update_ticket`) are opt-in.
 
-### Security & Reliability (v1.2.0)
+### Security & Reliability
 
-- **Input Validation**: Comprehensive Zod schema validation for all tool parameters
-  - ISO 8601 date format validation
-  - Range limits for pagination and time windows
-  - String length constraints for user inputs
+- **Read-only by default**: `create_ticket` and `update_ticket` are only registered when `METEOCONTROL_ENABLE_WRITE_TOOLS=true`. All tools carry MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) so clients can decide when to ask for confirmation.
+- **Input Validation**: Zod schema validation for all tool parameters
+  - Dates must be calendar-valid `YYYY-MM-DD` or ISO 8601 values (for example, `2025-02-30` is rejected; UTC offsets are validated)
+  - Date ranges must satisfy `from <= to`. Datetimes without an offset are treated as UTC.
+  - Range limits for pagination and string length constraints for user inputs
+- **Output Cap**: Tool and resource output is capped at 200,000 characters. Longer output is cut and ends with a truncation note.
 - **Error Sanitization**: Prevents information disclosure in error messages
-  - File paths and sensitive data are redacted
-  - Whitelisted error messages for common HTTP status codes
-- **Retry Logic**: Automatic retry with exponential backoff for transient failures
-  - Configurable retry attempts and delay
-  - Handles 429 (rate limit), 5xx errors, and network issues
-- **Request Timeout**: 30-second default timeout prevents hanging requests
-- **Structured Logging**: JSON-formatted logs to stderr for easy parsing
-- **Audit Logging**: Tool and resource access tracking for compliance
+  - File paths are redacted and messages are length-limited
+  - API errors are mapped to whitelisted messages per HTTP status code
+- **Single HTTP Session**: One login, one throttle (1 request per second) and one retry policy for all API calls.
+- **Retry Logic**: Automatic retry with exponential backoff and jitter
+  - `GET` and `PATCH` are retried on network errors and on status codes 429, 500, 502, 503, 504
+  - `POST` is retried only on 429, so a ticket is not created twice after a timeout
+- **Request Timeout and Size Limit**: 30-second timeout per request. Responses larger than 20,000,000 bytes are rejected.
+- **Structured Logging**: JSON-formatted logs to stderr, never to stdout
+- **Audit Logging**: Tool and resource access tracking (enabled by default, disable with `ENABLE_AUDIT_LOG=false`)
 
 ## Tools
+
+By default the server registers 13 read-only tools. `create_ticket` and `update_ticket` are registered only when `METEOCONTROL_ENABLE_WRITE_TOOLS=true`. See [docs/API.md](docs/API.md) for arguments and annotations.
 
 ### System Information
 - `get_systems`: List all solar systems associated with your API key. Returns `systemKey` for other tools.
@@ -43,7 +49,7 @@ A Model Context Protocol (MCP) server for the MeteoControl VCOM API. This server
 - `get_last_data_input`: Check when the system last pushed data.
 
 ### Measurements & Analytics
-- `get_measurements`: Fetch specific data points for a time range.
+- `get_measurements`: Fetch specific data points for a time range. Only data for the requested `systemKey` is returned. `value` is `null` when VCOM reports no numeric value.
 - `get_bulk_measurements`: Efficiently download large amounts of measurement data.
 - `get_satellite_irradiance`: Get satellite-based irradiance data for performance analysis.
 - `get_abbreviations`: List available measurement types (abbreviations).
@@ -52,7 +58,8 @@ A Model Context Protocol (MCP) server for the MeteoControl VCOM API. This server
 - `get_forecast`: Retrieve yield forecasts for your systems.
 
 ### Tickets & Support
-- `get_tickets`, `create_ticket`, `update_ticket`: Manage support tickets.
+- `get_tickets`: List support tickets (read-only).
+- `create_ticket`, `update_ticket`: Write tools, **opt-in**. Not registered unless `METEOCONTROL_ENABLE_WRITE_TOOLS=true`.
 
 ### Virtual Meters
 - `get_virtual_meters`: List virtual meters for a system.
@@ -73,6 +80,25 @@ client:
 - [Claude Desktop / Claude Code](#quick-start-claude-desktop--claude-code)
 - [OpenAI Codex CLI](#quick-start-openai-codex-cli)
 - [Google Gemini CLI](#quick-start-google-gemini-cli)
+
+### Environment Variables
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `METEOCONTROL_API_KEY` | Yes | - | VCOM API key. |
+| `METEOCONTROL_USERNAME` | Yes | - | VCOM portal username. |
+| `METEOCONTROL_PASSWORD` | Yes | - | VCOM portal password. |
+| `METEOCONTROL_ENABLE_WRITE_TOOLS` | No | `false` | Set to the literal string `true` to register `create_ticket` and `update_ticket`. Any other value keeps them disabled. |
+| `LOG_LEVEL` | No | `info` | One of `debug`, `info`, `warn`, `error`. Invalid values fall back to `info`. |
+| `ENABLE_AUDIT_LOG` | No | `true` | Set to `false` to disable audit log lines on stderr. |
+
+If a required credential is missing, the server still starts, logs a warning on stderr, and every data tool returns an error that names the missing variables. There are no placeholder credentials.
+
+### Write tools (opt-in)
+
+`create_ticket` and `update_ticket` change data in VCOM. They are disabled by default, so an LLM, or a prompt injected through API data, cannot modify tickets unless you enabled them on purpose.
+
+To enable them, add `METEOCONTROL_ENABLE_WRITE_TOOLS` with the value `true` to the `env` of your client configuration, then restart the client. The configuration examples below do not enable them.
 
 ### Quick Start (Claude Desktop / Claude Code)
 
@@ -135,6 +161,8 @@ claude mcp add meteocontrol \
     METEOCONTROL_API_KEY = "your_api_key_here"
     METEOCONTROL_USERNAME = "your_username_here"
     METEOCONTROL_PASSWORD = "your_password_here"
+    # Optional, opt-in write tools (create_ticket, update_ticket):
+    # METEOCONTROL_ENABLE_WRITE_TOOLS = "true"
     ```
 
 2.  **Restart & Test**:
@@ -267,6 +295,9 @@ MeteoControl API keys can have limited permissions. The MCP server handles this 
 ### 6. Rate Limiting
 To protect your API account, the server automatically throttles requests to 1 request per second. If the LLM tries to fetch too many things at once, you might notice a slight delay as the server queues the requests safely.
 
+### 6a. Large Results
+Tool and resource output is capped at 200,000 characters. If a result is longer, it is cut and ends with a truncation note. Ask for a shorter date range or fewer measurement types.
+
 ### 7. Resources
 The server exposes "Resources" which represent the state of your systems. LLMs can "read" these instead of performing actions:
 - `vcom://systems`: The list of all systems (JSON).
@@ -276,8 +307,22 @@ The server exposes "Resources" which represent the state of your systems. LLMs c
 
 ### Running Tests
 ```bash
-npm test
+npm test          # run all tests
+npm run test:ci   # run tests with coverage thresholds (used in CI)
 ```
+
+### Smoke Check (live API, read-only)
+
+`npm run smoke` builds the project and starts `dist/index.js` over stdio. It then lists the tools and calls `get_current_time`, `get_systems` and `get_abbreviations`. It prints only the tool count and, for each call, a status and an item count. It never prints API data. It is not part of CI.
+
+```bash
+export METEOCONTROL_API_KEY=...
+export METEOCONTROL_USERNAME=...
+export METEOCONTROL_PASSWORD=...
+npm run smoke
+```
+
+The script exits with code 1 if a required variable is missing or if a call fails. The server also reads a `.env` file in the project root.
 
 ### Code Quality
 
@@ -313,10 +358,12 @@ The VcomClient supports custom configuration:
 import { VcomClient, VcomClientConfig } from "./api/vcomClient";
 
 const config: VcomClientConfig = {
-  timeout: 30000,        // Request timeout in ms (default: 30000)
-  maxRetries: 3,         // Max retry attempts (default: 3)
+  timeout: 30000,        // Request timeout in ms, also used for login (default: 30000)
+  maxRetries: 3,         // Max attempts per request (default: 3)
   retryBaseDelay: 1000,  // Base delay for exponential backoff (default: 1000)
-  retryStatusCodes: [429, 500, 502, 503, 504]  // Status codes to retry
+  retryStatusCodes: [429, 500, 502, 503, 504],  // Retried for GET/PATCH (POST: only 429)
+  minInterval: 1000,     // Min. time between request starts in ms (default: 1000)
+  maxResponseBytes: 20_000_000  // Max response size in bytes (default: 20000000)
 };
 
 const client = new VcomClient(apiKey, { 
@@ -340,11 +387,15 @@ Logs are written to stderr in JSON format to avoid interfering with MCP protocol
 }
 ```
 
-Enable audit logging via environment variable:
+Set the log level and audit logging via environment variables:
 ```bash
-export LOG_LEVEL=debug
-export ENABLE_AUDIT=true
+export LOG_LEVEL=debug          # debug | info | warn | error (invalid values fall back to info)
+export ENABLE_AUDIT_LOG=false   # audit logging is on by default; "false" turns it off
 ```
+
+Audit entries record the tool name, sanitized parameters, a status and the duration. Parameters whose names contain `key` or `secret` are redacted, and string values longer than 100 characters are truncated.
+
+The server handles `SIGINT` and `SIGTERM`: it closes the MCP server and exits with code 0.
 
 ---
 
