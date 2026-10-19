@@ -224,7 +224,7 @@ describe("MCP server", () => {
         arguments: {
           ticketId: "7",
           designation: "New",
-          rectifiedAt: "2026-02-01",
+          rectifiedAt: "2026-02-01T00:00:00Z",
           fieldService: true
         }
       });
@@ -232,7 +232,7 @@ describe("MCP server", () => {
       expect(updateTicket).toHaveBeenCalledWith({
         ticketId: "7",
         designation: "New",
-        rectifiedAt: "2026-02-01",
+        rectifiedAt: "2026-02-01T00:00:00Z",
         fieldService: true
       });
       expect(JSON.parse((result.content as { text: string }[])[0].text)).toEqual({
@@ -261,10 +261,10 @@ describe("MCP server", () => {
         priority: ["high", "urgent"],
         severity: ["critical"],
         assignee: "jdoe",
-        createdFrom: "2026-01-01",
-        createdTo: "2026-01-31",
-        lastChangedFrom: "2026-02-01",
-        lastChangedTo: "2026-02-28"
+        createdFrom: "2026-01-01T00:00:00Z",
+        createdTo: "2026-01-31T00:00:00Z",
+        lastChangedFrom: "2026-02-01T00:00:00Z",
+        lastChangedTo: "2026-02-28T00:00:00Z"
       };
       const result = await client.callTool({ name: "get_tickets", arguments: args });
       expect(result.isError).toBeFalsy();
@@ -294,11 +294,11 @@ describe("MCP server", () => {
 
     test.each([
       [
-        { createdFrom: "2026-02-01", createdTo: "2026-01-01" },
+        { createdFrom: "2026-02-01T00:00:00Z", createdTo: "2026-01-01T00:00:00Z" },
         "Invalid range: createdFrom must not be after createdTo."
       ],
       [
-        { lastChangedFrom: "2026-02-01", lastChangedTo: "2026-01-01" },
+        { lastChangedFrom: "2026-02-01T00:00:00Z", lastChangedTo: "2026-01-01T00:00:00Z" },
         "Invalid range: lastChangedFrom must not be after lastChangedTo."
       ]
     ])("get_tickets rejects inverted range %p", async (args, message) => {
@@ -538,7 +538,7 @@ describe("MCP server", () => {
     test("rejects only one of from/to", async () => {
       const getForecast = jest.fn();
       const client = await setup({ getForecast });
-      for (const extra of [{ from: "2026-01-10" }, { to: "2026-01-11" }]) {
+      for (const extra of [{ from: "2026-01-10T00:00:00Z" }, { to: "2026-01-11T00:00:00Z" }]) {
         const result = await client.callTool({
           name: "get_forecast",
           arguments: { systemKey: "ABC123", ...extra }
@@ -554,7 +554,7 @@ describe("MCP server", () => {
       const client = await setup({ getForecast });
       const result = await client.callTool({
         name: "get_forecast",
-        arguments: { systemKey: "ABC123", from: "2026-03-01", to: "2026-01-01" }
+        arguments: { systemKey: "ABC123", from: "2026-03-01T00:00:00Z", to: "2026-01-01T00:00:00Z" }
       });
       expect(result.isError).toBe(true);
       expect(JSON.stringify(result.content)).toContain("from must not be after to");
@@ -566,7 +566,7 @@ describe("MCP server", () => {
       const client = await setup({ getForecast });
       const result = await client.callTool({
         name: "get_forecast",
-        arguments: { systemKey: "ABC123", from: "2025-11-01", to: "2025-12-05" }
+        arguments: { systemKey: "ABC123", from: "2025-11-01T00:00:00Z", to: "2025-12-05T00:00:00Z" }
       });
       expect(result.isError).toBe(true);
       expect(JSON.stringify(result.content)).toContain(
@@ -662,6 +662,141 @@ describe("MCP server", () => {
     });
     expect(ok.isError).toBeFalsy();
     expect(getSatelliteIrradiance).toHaveBeenCalledWith({ ...base, resolution: "day" });
+  });
+
+  describe("datetime-only parameters", () => {
+    const DATE_ONLY = "2026-01-01";
+
+    test.each([
+      ["get_forecast", "from"],
+      ["get_forecast", "to"],
+      ["get_tickets", "createdFrom"],
+      ["get_tickets", "createdTo"],
+      ["get_tickets", "lastChangedFrom"],
+      ["get_tickets", "lastChangedTo"],
+      ["create_ticket", "createdAt"],
+      ["update_ticket", "rectifiedAt"]
+    ])("%s rejects a date-only %s", async (name, field) => {
+      const getForecast = jest.fn().mockResolvedValue({});
+      const getTickets = jest.fn().mockResolvedValue([]);
+      const createTicket = jest.fn().mockResolvedValue({});
+      const updateTicket = jest.fn().mockResolvedValue("");
+      const client = await setup(
+        { getForecast, getTickets, createTicket, updateTicket },
+        { enableWriteTools: true }
+      );
+      const base: Record<string, Record<string, unknown>> = {
+        get_forecast: {
+          systemKey: "ABC123",
+          from: "2025-12-01T00:00:00Z",
+          to: "2025-12-02T00:00:00Z"
+        },
+        get_tickets: {},
+        create_ticket: { systemKey: "ABC123", designation: "D" },
+        update_ticket: { ticketId: "7" }
+      };
+
+      const rejected = await client.callTool({
+        name,
+        arguments: { ...base[name], [field]: DATE_ONLY }
+      });
+      expect(rejected.isError).toBe(true);
+      expect(JSON.stringify(rejected.content)).toContain(
+        "Must be an ISO 8601 datetime such as 2026-01-01T00:00:00Z."
+      );
+      for (const mock of [getForecast, getTickets, createTicket, updateTicket]) {
+        expect(mock).not.toHaveBeenCalled();
+      }
+
+      const accepted = await client.callTool({
+        name,
+        arguments: { ...base[name], [field]: "2025-12-01T12:00:00+01:00" }
+      });
+      expect(accepted.isError).toBeFalsy();
+    });
+
+    test("basics, bulk and satellite keep accepting date-only values", async () => {
+      const getMeasurements = jest.fn().mockResolvedValue({ measurements: [] });
+      const getBulkMeasurements = jest.fn().mockResolvedValue({});
+      const getSatelliteIrradiance = jest.fn().mockResolvedValue({});
+      const client = await setup({ getMeasurements, getBulkMeasurements, getSatelliteIrradiance });
+      const range = { from: DATE_ONLY, to: "2026-01-01" };
+
+      const results = [
+        await client.callTool({
+          name: "get_measurements",
+          arguments: {
+            systemKey: "ABC123",
+            startDate: DATE_ONLY,
+            endDate: "2026-01-01",
+            measurementType: ["E_Z_EVU"]
+          }
+        }),
+        await client.callTool({
+          name: "get_bulk_measurements",
+          arguments: { systemKey: "ABC123", ...range }
+        }),
+        await client.callTool({
+          name: "get_satellite_irradiance",
+          arguments: { systemKey: "ABC123", ...range }
+        })
+      ];
+      for (const result of results) expect(result.isError).toBeFalsy();
+    });
+  });
+
+  test.each([
+    ["get_measurements", "measurementType", ["..", "a,b", "a/b"]],
+    ["get_bulk_measurements", "abbreviations", ["..", "a,b", "a/b"]]
+  ])("%s rejects path-like or comma-separated %s", async (name, field, bad) => {
+    const getMeasurements = jest.fn().mockResolvedValue({ measurements: [] });
+    const getBulkMeasurements = jest.fn().mockResolvedValue({});
+    const client = await setup({ getMeasurements, getBulkMeasurements });
+    const base =
+      name === "get_measurements"
+        ? { systemKey: "ABC123", startDate: "2026-01-01", endDate: "2026-01-02" }
+        : { systemKey: "ABC123", from: "2026-01-01", to: "2026-01-02" };
+
+    for (const value of bad) {
+      const result = await client.callTool({
+        name,
+        arguments: { ...base, [field]: ["E_Z_EVU", value] }
+      });
+      expect(result.isError).toBe(true);
+    }
+    expect(getMeasurements).not.toHaveBeenCalled();
+    expect(getBulkMeasurements).not.toHaveBeenCalled();
+
+    const ok = await client.callTool({
+      name,
+      arguments: { ...base, [field]: ["E_Z_EVU", "G_M0"] }
+    });
+    expect(ok.isError).toBeFalsy();
+  });
+
+  test("update_ticket accepts digits only for ticketId", async () => {
+    const updateTicket = jest.fn().mockResolvedValue("");
+    const client = await setup({ updateTicket }, { enableWriteTools: true });
+    const result = await client.callTool({
+      name: "update_ticket",
+      arguments: { ticketId: "12a", status: "closed" }
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain("ticketId must contain digits only.");
+    expect(updateTicket).not.toHaveBeenCalled();
+  });
+
+  test("tool descriptions point to the right data and IDs", async () => {
+    const client = await setup({});
+    const { tools } = await client.listTools();
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+
+    expect(byName.get("get_technical_data")?.description).toMatch(/nominal power/i);
+    expect(byName.get("get_technical_data")?.description).not.toMatch(/serial numbers/i);
+    const measurementType = JSON.stringify(byName.get("get_measurements")?.inputSchema);
+    expect(measurementType).toContain("E_Z_EVU");
+    expect(measurementType).toContain("get_abbreviations");
+    expect(measurementType).not.toContain("1_1_1");
   });
 
   test("get_measurements range error names startDate/endDate", async () => {

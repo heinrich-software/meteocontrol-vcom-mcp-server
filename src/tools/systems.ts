@@ -68,7 +68,8 @@ export function registerSystemTools(
     "get_technical_data",
     {
       title: "Get technical data",
-      description: "Get technical metadata for a system (serial numbers, labels, hardware info).",
+      description:
+        "Get technical data for a system: nominal power in kWp, site area, panels, inverters and system configurations.",
       inputSchema: {
         systemKey: systemKeySchema
       },

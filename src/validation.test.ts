@@ -1,8 +1,10 @@
 import {
   BULK_MAX_SPAN,
   MAX_SPAN,
+  abbreviationSchema,
   bulkResolutionSchema,
   dateSchema,
+  datetimeSchema,
   forecastCategorySchema,
   forecastResolutionSchema,
   forecastWindowError,
@@ -12,7 +14,8 @@ import {
   pairError,
   satelliteResolutionSchema,
   spanError,
-  systemKeySchema
+  systemKeySchema,
+  ticketIdSchema
 } from "./validation";
 
 describe("dateSchema", () => {
@@ -36,6 +39,63 @@ describe("dateSchema", () => {
     "2026-02-28T10:00:00+05:99"
   ])("rejects %s", (value) => {
     expect(dateSchema.safeParse(value).success).toBe(false);
+  });
+});
+
+describe("datetimeSchema", () => {
+  test.each([
+    "2026-02-28T10:00:00Z",
+    "2026-02-28T10:00:00.123+02:00",
+    "2026-02-28T10:00:00-11:30",
+    "2026-02-28T10:00:00"
+  ])("accepts %s", (value) => {
+    expect(datetimeSchema.safeParse(value).success).toBe(true);
+  });
+
+  test.each([
+    "2026-02-28",
+    "2026-02-30T10:00:00Z",
+    "2026-02-28T25:00:00Z",
+    "2026-02-28T10:00:00+24:00",
+    "2026-02-28T10:00:00+05:99",
+    "28.02.2026",
+    ""
+  ])("rejects %p", (value) => {
+    expect(datetimeSchema.safeParse(value).success).toBe(false);
+  });
+
+  test("reports the datetime format in the message", () => {
+    const result = datetimeSchema.safeParse("2026-02-28");
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0].message).toBe(
+      "Must be an ISO 8601 datetime such as 2026-01-01T00:00:00Z."
+    );
+  });
+});
+
+describe("abbreviationSchema", () => {
+  test.each(["E_Z_EVU", "G_M0", "A.b-c_1", "a".repeat(50)])("accepts %s", (value) => {
+    expect(abbreviationSchema.safeParse(value).success).toBe(true);
+  });
+
+  test.each(["..", ".", "a,b", "a/b", "a b", "", "a".repeat(51)])("rejects %p", (value) => {
+    expect(abbreviationSchema.safeParse(value).success).toBe(false);
+  });
+});
+
+describe("ticketIdSchema", () => {
+  test.each(["7", "123456", "9".repeat(20)])("accepts %s", (value) => {
+    expect(ticketIdSchema.safeParse(value).success).toBe(true);
+  });
+
+  test.each(["", "../x", "12a", "1.5", "-1", "1 2", "9".repeat(21)])("rejects %p", (value) => {
+    expect(ticketIdSchema.safeParse(value).success).toBe(false);
+  });
+
+  test("reports digits only", () => {
+    expect(ticketIdSchema.safeParse("12a").error?.issues[0].message).toBe(
+      "ticketId must contain digits only."
+    );
   });
 });
 

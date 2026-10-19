@@ -3,8 +3,7 @@ import { z } from "zod";
 import { jsonResult } from "../toolResult";
 import { omitUndefined } from "../utils/omitUndefined";
 import {
-  dateSchema,
-  idSchema,
+  datetimeSchema,
   systemKeySchema,
   ticketAssigneeSchema,
   ticketCauseSchema,
@@ -12,6 +11,7 @@ import {
   ticketDesignationSchema,
   ticketFieldServiceSchema,
   ticketFilterStatusSchema,
+  ticketIdSchema,
   ticketIncludeInReportsSchema,
   ticketPrioritySchema,
   ticketSeveritySchema,
@@ -69,12 +69,18 @@ export function registerTicketTools(
         priority: z.array(ticketPrioritySchema).optional(),
         severity: z.array(ticketSeveritySchema).optional(),
         assignee: ticketAssigneeSchema.optional(),
-        createdFrom: dateSchema.optional().describe("createdAt[from] (YYYY-MM-DD or ISO 8601)."),
-        createdTo: dateSchema.optional().describe("createdAt[to] (YYYY-MM-DD or ISO 8601)."),
-        lastChangedFrom: dateSchema
+        createdFrom: datetimeSchema
           .optional()
-          .describe("lastChangedAt[from] (YYYY-MM-DD or ISO 8601)."),
-        lastChangedTo: dateSchema.optional().describe("lastChangedAt[to] (YYYY-MM-DD or ISO 8601).")
+          .describe("createdAt[from] as ISO 8601 datetime, e.g. 2026-01-01T00:00:00Z."),
+        createdTo: datetimeSchema
+          .optional()
+          .describe("createdAt[to] as ISO 8601 datetime, e.g. 2026-01-31T23:59:59Z."),
+        lastChangedFrom: datetimeSchema
+          .optional()
+          .describe("lastChangedAt[from] as ISO 8601 datetime, e.g. 2026-01-01T00:00:00Z."),
+        lastChangedTo: datetimeSchema
+          .optional()
+          .describe("lastChangedAt[to] as ISO 8601 datetime, e.g. 2026-01-31T23:59:59Z.")
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
@@ -114,9 +120,11 @@ export function registerTicketTools(
         inputSchema: {
           systemKey: systemKeySchema,
           designation: ticketDesignationSchema,
-          createdAt: dateSchema
+          createdAt: datetimeSchema
             .optional()
-            .describe("Creation date (YYYY-MM-DD or ISO 8601). Defaults to now."),
+            .describe(
+              "Creation datetime in ISO 8601 format, e.g. 2026-01-01T00:00:00Z. Defaults to now."
+            ),
           ...writableTicketFields
         },
         annotations: WRITE_CREATE_ANNOTATIONS
@@ -152,11 +160,15 @@ export function registerTicketTools(
         description:
           "Writes to VCOM: update fields of an existing ticket. Only the given fields change.",
         inputSchema: {
-          ticketId: idSchema(100).describe("The ID of the ticket to update."),
+          ticketId: ticketIdSchema.describe(
+            "The numeric ID of the ticket to update (digits only)."
+          ),
           designation: ticketDesignationSchema.optional(),
-          rectifiedAt: dateSchema
+          rectifiedAt: datetimeSchema
             .optional()
-            .describe("Date the problem was rectified (YYYY-MM-DD or ISO 8601)."),
+            .describe(
+              "Datetime the problem was rectified in ISO 8601 format, e.g. 2026-01-01T00:00:00Z."
+            ),
           ...writableTicketFields
         },
         annotations: WRITE_UPDATE_ANNOTATIONS

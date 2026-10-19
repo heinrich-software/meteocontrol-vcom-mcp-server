@@ -39,6 +39,18 @@ export const dateSchema = z.string().refine(isCalendarValid, {
   message: "Date must be a valid calendar date in YYYY-MM-DD or ISO 8601 format"
 });
 
+function isDatetimeValid(value: string): boolean {
+  return DATE_REGEX.exec(value)?.[4] !== undefined && isCalendarValid(value);
+}
+
+/**
+ * Datetime only (`YYYY-MM-DDTHH:mm:ss`, optional milliseconds, optional `Z` or offset).
+ * For parameters the VCOM API types as `datetime`, not `date | datetime`.
+ */
+export const datetimeSchema = z.string().refine(isDatetimeValid, {
+  message: "Must be an ISO 8601 datetime such as 2026-01-01T00:00:00Z."
+});
+
 /**
  * True if either bound is missing or `from` is not after `to`.
  * Offset-less datetimes are interpreted as UTC.
@@ -61,7 +73,17 @@ export const idSchema = (maxLength: number) =>
     .max(maxLength)
     .regex(ID_REGEX, "Only letters, digits, '.', '_' and '-' are allowed.");
 
+/** Measurement abbreviation such as `E_Z_EVU`. It ends up in the URL path, so it follows the ID rule. */
+export const abbreviationSchema = idSchema(50);
+
 export const systemKeySchema = idSchema(100).describe("The unique key of the system.");
+
+export const ticketIdSchema = z
+  .string()
+  .min(1)
+  .max(20)
+  .regex(/^\d+$/, "ticketId must contain digits only.")
+  .describe("The numeric ID of the ticket.");
 
 export const ticketDesignationSchema = z
   .string()

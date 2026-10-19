@@ -4,8 +4,10 @@ import { jsonResult } from "../toolResult";
 import {
   BULK_MAX_SPAN,
   MAX_SPAN,
+  abbreviationSchema,
   bulkResolutionSchema,
   dateSchema,
+  datetimeSchema,
   forecastCategorySchema,
   forecastResolutionSchema,
   forecastWindowError,
@@ -77,10 +79,12 @@ export function registerMeasurementTools(
         startDate: dateSchema.describe("Start date in YYYY-MM-DD or ISO 8601 format."),
         endDate: dateSchema.describe("End date in YYYY-MM-DD or ISO 8601 format."),
         measurementType: z
-          .array(z.string().min(1).max(50))
+          .array(abbreviationSchema)
           .min(1)
           .max(20)
-          .describe("List of measurement IDs to retrieve (e.g., '1_1_1'). Max 20 types."),
+          .describe(
+            "List of measurement abbreviations to retrieve (e.g., 'E_Z_EVU'). Use get_abbreviations to list the IDs for a system. Max 20 types."
+          ),
         resolution: measurementResolutionSchema
           .optional()
           .describe(
@@ -141,7 +145,7 @@ export function registerMeasurementTools(
           .optional()
           .describe("Data resolution, defaults to interval."),
         abbreviations: z
-          .array(z.string().min(1).max(50))
+          .array(abbreviationSchema)
           .min(1)
           .max(20)
           .optional()
@@ -227,8 +231,12 @@ export function registerMeasurementTools(
         "Get the power forecast for a system. Without from/to the API returns now to now + 48 hours. With from/to (both required) the span is limited to 1 month and future values to 96 hours from now. A category above the contract category returns 403.",
       inputSchema: {
         systemKey: systemKeySchema,
-        from: dateSchema.optional().describe("Start date/time in YYYY-MM-DD or ISO 8601 format."),
-        to: dateSchema.optional().describe("End date/time in YYYY-MM-DD or ISO 8601 format."),
+        from: datetimeSchema
+          .optional()
+          .describe("Start datetime in ISO 8601 format, e.g. 2026-01-01T00:00:00Z."),
+        to: datetimeSchema
+          .optional()
+          .describe("End datetime in ISO 8601 format, e.g. 2026-01-02T00:00:00Z."),
         resolution: forecastResolutionSchema
           .optional()
           .describe("Forecast resolution, defaults to fifteen-minutes."),
