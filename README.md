@@ -1,13 +1,12 @@
 # MeteoControl VCOM MCP Server
 
-A Model Context Protocol (MCP) server for the MeteoControl VCOM API. This server enables LLMs (like Claude) to interact with your MeteoControl VCOM systems, retrieve energy measurements, manage tickets, and check system health.
+A Model Context Protocol (MCP) server for the meteocontrol VCOM API. This server enables LLMs (like Claude) to interact with your meteocontrol VCOM systems, retrieve energy measurements, read tickets, and check system health. Ticket creation and updates are available as opt-in write tools.
 
 [![CI](https://github.com/heinrich-software/meteocontrol-vcom-mcp-server/actions/workflows/ci.yml/badge.svg)](https://github.com/heinrich-software/meteocontrol-vcom-mcp-server/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/meteocontrol-vcom-mcp-server)](https://www.npmjs.com/package/meteocontrol-vcom-mcp-server)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Documentation](https://img.shields.io/badge/docs-reference-blue.svg)](docs/API.md)
-[![Architecture](https://img.shields.io/badge/architecture-modular-green.svg)](docs/ARCHITECTURE.md)
-[![Changelog](https://img.shields.io/badge/changelog-v1.4.0-orange.svg)](CHANGELOG.md)
+
+> This is an independent community project. It is not affiliated with or endorsed by meteocontrol GmbH. "meteocontrol" and "VCOM" are trademarks of their owner.
 
 ## Features
 
@@ -16,8 +15,6 @@ A Model Context Protocol (MCP) server for the MeteoControl VCOM API. This server
 - **Forecasts**: Access yield forecasts for your systems.
 - **Tickets**: List support tickets. Creating and updating tickets is disabled by default and must be enabled explicitly (see [Write tools](#write-tools-opt-in)).
 - **Virtual Meters**: Access virtual meter configurations and readings.
-- **Production Ready**: Includes rate limiting, stderr logging, and resource-based state management.
-- **Read-only by default**: 13 read-only tools are registered by default. The two write tools (`create_ticket`, `update_ticket`) are opt-in.
 
 ### Security & Reliability
 
@@ -127,7 +124,7 @@ To enable them, add `METEOCONTROL_ENABLE_WRITE_TOOLS` with the value `true` to t
 
 3.  **Restart & Test**:
     Restart Claude Desktop and test by asking:
-    > "List my MeteoControl systems."
+    > "List my meteocontrol systems."
 
 Alternatively, using the [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI:
 ```bash
@@ -166,7 +163,7 @@ claude mcp add meteocontrol \
     ```
 
 2.  **Restart & Test**:
-    Restart Codex and ask it to list your MeteoControl systems.
+    Restart Codex and ask it to list your meteocontrol systems.
 
 > [!NOTE]
 > ChatGPT's built-in connectors currently support hosted/remote MCP servers, not
@@ -202,7 +199,7 @@ claude mcp add meteocontrol \
     ```
 
 2.  **Restart & Test**:
-    Restart Gemini CLI and ask it to list your MeteoControl systems.
+    Restart Gemini CLI and ask it to list your meteocontrol systems.
 
 > [!TIP]
 > Exact flag names for `codex mcp add` / `gemini mcp add` can change between CLI
@@ -234,9 +231,9 @@ If you want to run the server locally or contribute:
     ```
 
     > [!IMPORTANT]
-    > Always run `npm run build` after making changes to `.env` or the source code to ensure the changes are applied to the compiled files in `dist/`.
+    > Run `npm run build` again after you change the source code. The server reads `.env` at startup, so restart your client after you change it.
 
-3.  **Local Config**:
+4.  **Local Config**:
     Add the server to your client's config using the absolute path to the build and the project directory (`cwd`). This ensures the `.env` file is loaded correctly. The `command`/`args`/`cwd` object below drops into the `mcpServers` object of `claude_desktop_config.json` or `~/.gemini/settings.json`, or the `[mcp_servers.meteocontrol-local]` table of `~/.codex/config.toml`, unchanged.
 
     ```json
@@ -251,12 +248,12 @@ If you want to run the server locally or contribute:
 
 ## Usage Guide & Examples
 
-The MeteoControl VCOM API v2 requires three credentials:
-1.  **API Key**: Provided by MeteoControl to partners.
+The meteocontrol VCOM API v2 requires three credentials:
+1.  **API Key**: Provided by meteocontrol to partners.
 2.  **Username**: Your VCOM portal username.
 3.  **Password**: Your VCOM portal password.
 
-The server use these to automatically perform an OAuth2 login flow.
+The server uses these to automatically perform an OAuth2 login flow.
 
 > [!TIP]
 > If your credentials contain special characters (like `#`), always wrap the values in quotes in your `.env` file or MCP configuration to ensure they are parsed correctly.
@@ -288,17 +285,17 @@ If you want information for only one specific system:
 -   The LLM will first find the key for 'Berlin Solar' using `get_systems` and then use that key for all subsequent calls (like `get_technical_data` or `get_measurements`).
 
 ### 5. API Permissions & Errors
-MeteoControl API keys can have limited permissions. The MCP server handles this gracefully:
+meteocontrol API keys can have limited permissions. The MCP server handles this gracefully:
 -   **403 Forbidden**: If a tool returns an "Access Denied" error, the LLM will explain that this specific feature (e.g., Tickets or Forecasts) might not be enabled for your API key.
 -   **404 Not Found**: If a system or resource is missing, the server will suggest checking the IDs or the system's availability.
 
 ### 6. Rate Limiting
 To protect your API account, the server automatically throttles requests to 1 request per second. If the LLM tries to fetch too many things at once, you might notice a slight delay as the server queues the requests safely.
 
-### 6a. Large Results
+### 7. Large Results
 Tool and resource output is capped at 200,000 characters. If a result is longer, it is cut and ends with a truncation note. Ask for a shorter date range or fewer measurement types.
 
-### 7. Resources
+### 8. Resources
 The server exposes "Resources" which represent the state of your systems. LLMs can "read" these instead of performing actions:
 - `vcom://systems`: The list of all systems (JSON).
 - `vcom://systems/{systemKey}/technical-data`: The full technical specs for a system.
@@ -322,14 +319,20 @@ export METEOCONTROL_PASSWORD=...
 npm run smoke
 ```
 
-The script exits with code 1 if a required variable is missing or if a call fails. The server also reads a `.env` file in the project root.
+To load the variables from a `.env` file instead, run:
+
+```bash
+set -a; source .env; set +a; npm run smoke
+```
+
+The script checks the environment variables before it starts the server and does not read `.env` itself. It exits with code 1 if a required variable is missing or if a call fails.
 
 ### Code Quality
 
 This project uses comprehensive tooling for code quality:
 
 ```bash
-# Run all quality checks (typecheck + lint + tests)
+# Quick local check (typecheck + lint + tests)
 npm run check
 
 # Type checking
@@ -352,7 +355,7 @@ The project uses Husky with lint-staged to ensure code quality before commits:
 
 ### Configuration
 
-The VcomClient supports custom configuration:
+`VcomClient` is an internal module for work in this repository. The npm package provides the MCP server CLI, not a library API. `VcomClient` accepts this configuration:
 
 ```typescript
 import { VcomClient, VcomClientConfig } from "./api/vcomClient";
@@ -381,9 +384,9 @@ Logs are written to stderr in JSON format to avoid interfering with MCP protocol
 {
   "timestamp": "2025-01-08T10:30:00.000Z",
   "level": "info",
-  "message": "API request completed",
-  "context": "VcomClient",
-  "data": { "duration": 150 }
+  "message": "MeteoControl MCP Server started",
+  "context": "main",
+  "data": { "version": "1.4.0", "transport": "stdio", "writeTools": false }
 }
 ```
 
@@ -399,34 +402,23 @@ The server handles `SIGINT` and `SIGTERM`: it closes the MCP server and exits wi
 
 ---
 
-## 🗺️ Roadmap
+## Roadmap
 
-We have exciting plans for the future of this MCP server:
-- [ ] **Caching**: Implement a clever caching layer to reduce API calls for static metadata.
-- [ ] **Dashboard Integration**: Add tools for higher-level performance analysis (e.g., PR calculation).
-- [ ] **More Systems**: Enhanced support for bulk operations across hundreds of systems.
-- [ ] **Grafana Support**: Exporting data in formats easier to consume by external dashboards.
+Planned:
+- [ ] **Caching**: A caching layer to reduce API calls for static metadata.
+- [ ] **Dashboard Integration**: Tools for higher-level performance analysis (for example, performance ratio calculation).
+- [ ] **More Systems**: Better support for bulk operations across hundreds of systems.
+- [ ] **Grafana Support**: Data export in formats that external dashboards can consume.
 
-## 🤝 Contributing
+## Contributing
 
-Contributions are what make the open-source community such an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**.
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, quality gates and pull request process. Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-Please see our [CONTRIBUTING.md](CONTRIBUTING.md) for details on our code of conduct, and the process for submitting pull requests to us.
+## Support
 
-1. **Fork** the Project
-2. Create your **Feature Branch** (`git checkout -b feature/AmazingFeature`)
-3. **Commit** your Changes (`git commit -m 'feat: add some AmazingFeature'`)
-4. **Push** to the Branch (`git push origin feature/AmazingFeature`)
-5. Open a **Pull Request**
+Questions, bug reports and feature requests: [GitHub issues](https://github.com/heinrich-software/meteocontrol-vcom-mcp-server/issues). Security issues: see [SECURITY.md](SECURITY.md).
 
-## ❤️ Support & Follow
-
-If you find this project useful, please consider:
-- Giving it a ⭐ on [GitHub](https://github.com/heinrich-software/meteocontrol-vcom-mcp)
-- Following the repository for updates
-- Sharing it with other solar energy professionals
-
-## 📄 License
+## License
 
 Distributed under the MIT License. See `LICENSE` for more information.
 

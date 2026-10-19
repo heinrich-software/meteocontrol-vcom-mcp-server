@@ -1,55 +1,62 @@
 # Contributing to MeteoControl VCOM MCP Server
 
-First off, thank you for considering contributing to this project! It's people like you that make the MCP ecosystem better.
+Thank you for considering a contribution. This document describes the development setup, quality gates and pull request process.
 
-## 🛠️ Development Setup
+By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately as described in [SECURITY.md](SECURITY.md). Do not open public issues for them.
 
-1.  **Node.js**: Ensure you have Node.js 18+ installed.
+## Development Setup
+
+1.  **Node.js**: Install Node.js 20 or later.
 2.  **Clone & Install**:
     ```bash
-    git clone https://github.com/heinrich-software/meteocontrol-vcom-mcp.git
-    cd meteocontrol-vcom-mcp
+    git clone https://github.com/heinrich-software/meteocontrol-vcom-mcp-server.git
+    cd meteocontrol-vcom-mcp-server
     npm install
     ```
 3.  **Environment**: Create a `.env` file based on `.env.example`:
     ```bash
     cp .env.example .env
     ```
-    Then, open `.env` and add your `METEOCONTROL_API_KEY`.
-4.  **Husky**: Pre-commit hooks will be installed automatically. They ensure linting and formatting pass before you commit.
+    Set all three credentials: `METEOCONTROL_API_KEY`, `METEOCONTROL_USERNAME` and `METEOCONTROL_PASSWORD`.
+    Never commit `.env`. Never paste real credentials into issues or pull requests.
+4.  **Husky**: Pre-commit hooks are installed automatically. They run lint and format checks on staged files.
 
-## 🧪 Testing
+## Quality Gates
 
-We value high test coverage. Please ensure any new features include unit tests.
+CI runs these commands. All of them must pass:
 
 ```bash
-# Run all tests
-npm test
-
-# Run tests in watch mode
-npm test -- --watch
-
-# Run all quality checks (types, lint, tests)
-npm run check
+npm run typecheck
+npm run lint
+npm run format:check
+npm run test:ci
+npm run build
 ```
 
-## 📝 Coding Standards
+`npm run check` runs typecheck, lint and tests as a quick local check.
 
-- **TypeScript**: Use strict types whenever possible.
-- **Zod**: Every tool parameter MUST be validated with Zod.
-- **Modularity**: Follow the existing domain-split architecture in `src/api/`.
-- **Security**: Never log API keys or sensitive user data. Use `sanitizeParams` and `sanitizeErrorMessage` from `src/utils/logger.ts`.
-- **Logging**: All logs must go to `stderr` (via our `Logger` class) to preserve the MCP protocol on `stdout`.
+New features need unit tests. Tests must not call the live API.
 
-## 🚀 Pull Request Process
+## Coding Standards
 
-1.  Ensure all tests and quality gates pass locally (`npm run check`).
-2.  Update the `README.md` or `docs/` if you've added new features or changed behaviors.
-3.  Create a pull request with a clear description of the "What" and "Why".
-4.  One of the maintainers will review your PR as soon as possible.
+- **TypeScript**: Use strict types.
+- **Zod**: Validate every tool parameter with Zod.
+- **Modularity**: Follow the existing domain split in `src/api/`.
+- **Security**: Never log API keys or other sensitive data. `sanitizeParams` (in `src/server.ts`) redacts audit log parameters. `sanitizeErrorMessage` (in `src/utils/logger.ts`) sanitizes error messages.
+- **Logging**: Write all logs to `stderr` through the `Logger` class. `stdout` is reserved for the MCP protocol.
+- **Write tools**: A new tool that changes data must be opt-in behind `METEOCONTROL_ENABLE_WRITE_TOOLS` and must carry correct MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`).
 
-## 💬 Community
+## Commit Messages
 
-If you have questions or want to discuss a new feature, please open an Issue with the `enhancement` or `question` label.
+Use [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `test:`, `refactor:`.
 
-Thanks again for your contribution!
+## Pull Request Process
+
+1.  Make sure all quality gates pass locally.
+2.  Update `README.md`, `docs/` and `CHANGELOG.md` if you add features or change behavior.
+3.  Describe what changed and why in the pull request.
+4.  A maintainer reviews the pull request.
+
+## Questions and Feature Requests
+
+Open an issue with the `question` or `enhancement` label.
