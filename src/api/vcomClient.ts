@@ -37,7 +37,7 @@ export class VcomClient {
   public getCalculationsSimulation;
   public getSatelliteIrradiance;
   public getForecastYieldSpecificEnergy;
-  public getForecastForecast;
+  public getForecast;
 
   // Tickets & Virtual Meters
   public getTickets;
@@ -93,7 +93,7 @@ export class VcomClient {
     this.getForecastYieldSpecificEnergy = this.measurements.getForecastYieldSpecificEnergy.bind(
       this.measurements
     );
-    this.getForecastForecast = this.measurements.getForecastForecast.bind(this.measurements);
+    this.getForecast = this.measurements.getForecast.bind(this.measurements);
 
     // Tickets & Virtual Meters
     this.getTickets = this.tickets.getTickets.bind(this.tickets);

@@ -316,15 +316,24 @@ describe("MeasurementsClient", () => {
       range
     ],
     [
-      "getForecastForecast",
-      [{ systemKey: "S1", hours_into_future: 24, format: "json", timezone: "UTC" }],
+      "getForecast",
+      [
+        {
+          systemKey: "S1",
+          from: "2026-02-01T00:00:00Z",
+          to: "2026-02-02T00:00:00Z",
+          resolution: "hour",
+          category: "intraday"
+        }
+      ],
       "/systems/S1/forecasts/forecast",
       {
-        hours_into_future: 24,
+        from: "2026-02-01T00:00:00Z",
+        to: "2026-02-02T00:00:00Z",
         format: "json",
-        resolution: undefined,
-        timezone: "UTC",
-        category: undefined
+        resolution: "hour",
+        timezone: undefined,
+        category: "intraday"
       }
     ]
   ] as const)("%s requests the expected path and params", async (method, args, path, params) => {

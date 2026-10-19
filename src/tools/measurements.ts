@@ -6,9 +6,12 @@ import {
   MAX_SPAN,
   bulkResolutionSchema,
   dateSchema,
-  hoursIntoFutureSchema,
+  forecastCategorySchema,
+  forecastResolutionSchema,
+  forecastWindowError,
   idSchema,
   measurementResolutionSchema,
+  pairError,
   satelliteResolutionSchema,
   spanError,
   systemKeySchema
@@ -17,6 +20,10 @@ import { READ_ONLY_ANNOTATIONS } from "./shared";
 import type { ServerOptions } from "../server";
 import type { ToolContext, ToolErrorResult } from "./shared";
 
+function errorResult(text: string): ToolErrorResult {
+  return { isError: true, content: [{ type: "text" as const, text }] };
+}
+
 function spanErrorResult(
   from: string,
   to: string,
@@ -24,8 +31,7 @@ function spanErrorResult(
   resolution: string
 ): ToolErrorResult | null {
   const message = spanError(from, to, limit, resolution);
-  if (!message) return null;
-  return { isError: true, content: [{ type: "text" as const, text: message }] };
+  return message ? errorResult(message) : null;
 }
 
 export function registerMeasurementTools(
@@ -217,23 +223,37 @@ export function registerMeasurementTools(
     "get_forecast",
     {
       title: "Get yield forecast",
-      description: "Get yield forecast for a system.",
+      description:
+        "Get the power forecast for a system. Without from/to the API returns now to now + 48 hours. With from/to (both required) the span is limited to 1 month and future values to 96 hours from now. A category above the contract category returns 403.",
       inputSchema: {
         systemKey: systemKeySchema,
-        hoursIntoFuture: hoursIntoFutureSchema
+        from: dateSchema.optional().describe("Start date/time in YYYY-MM-DD or ISO 8601 format."),
+        to: dateSchema.optional().describe("End date/time in YYYY-MM-DD or ISO 8601 format."),
+        resolution: forecastResolutionSchema
+          .optional()
+          .describe("Forecast resolution, defaults to fifteen-minutes."),
+        category: forecastCategorySchema
+          .optional()
+          .describe(
+            "Forecast category, defaults to the contract category. Must not exceed it (otherwise HTTP 403)."
+          )
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, hoursIntoFuture }) => {
+    async ({ systemKey, from, to, resolution, category }) => {
       const configError = ensureCredentials();
       if (configError) return configError;
+      const pairing = pairError(from, to);
+      if (pairing) return errorResult(pairing);
+      const invalidRange = rangeError("from", "to", from, to);
+      if (invalidRange) return invalidRange;
+      const windowMessage = forecastWindowError(from, to);
+      if (windowMessage) return errorResult(windowMessage);
 
-      return withAuditLog("get_forecast", { systemKey, hoursIntoFuture }, async () => {
+      const params = { systemKey, from, to, resolution, category };
+      return withAuditLog("get_forecast", params, async () => {
         try {
-          const data = await client.getForecastForecast({
-            systemKey,
-            hours_into_future: hoursIntoFuture
-          });
+          const data = await client.getForecast(params);
           return jsonResult(data);
         } catch (error) {
           return handleApiError(error, "get_forecast", "get_forecast");

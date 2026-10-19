@@ -359,9 +359,9 @@ describe("VcomClient", () => {
       );
     });
 
-    it("getForecastForecast should fetch forecast", async () => {
+    it("getForecast should fetch forecast", async () => {
       mockClientInstance.get.mockResolvedValue({ data: {} });
-      await client.getForecastForecast({ systemKey: "sys1" });
+      await client.getForecast({ systemKey: "sys1" });
       expect(mockClientInstance.get).toHaveBeenCalledWith(
         "/systems/sys1/forecasts/forecast",
         expect.any(Object)

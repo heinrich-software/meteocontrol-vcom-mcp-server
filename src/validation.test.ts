@@ -3,9 +3,13 @@ import {
   MAX_SPAN,
   bulkResolutionSchema,
   dateSchema,
+  forecastCategorySchema,
+  forecastResolutionSchema,
+  forecastWindowError,
   idSchema,
   isValidRange,
   measurementResolutionSchema,
+  pairError,
   satelliteResolutionSchema,
   spanError,
   systemKeySchema
@@ -130,5 +134,47 @@ describe("spanError", () => {
     expect(
       spanError("2026-03-28T00:00:00", "2026-03-29T00:00:00", BULK_MAX_SPAN, "interval")
     ).toBeNull();
+  });
+});
+
+describe("forecast validation", () => {
+  const DAY = 86_400_000;
+  const HOUR = 3_600_000;
+  const now = Date.UTC(2026, 0, 10);
+  const at = (ms: number) => new Date(ms).toISOString();
+
+  test("enums", () => {
+    expect(forecastResolutionSchema.options).toEqual(["fifteen-minutes", "thirty-minutes", "hour"]);
+    expect(forecastCategorySchema.options).toEqual(["dayAhead", "intraday", "intradayOptimized"]);
+    expect(forecastResolutionSchema.safeParse("day").success).toBe(false);
+  });
+
+  test("pairError requires both or neither", () => {
+    expect(pairError("2026-01-01", undefined)).toBe("Provide both from and to, or neither.");
+    expect(pairError(undefined, "2026-01-01")).toBe("Provide both from and to, or neither.");
+    expect(pairError(undefined, undefined)).toBeNull();
+    expect(pairError("2026-01-01", "2026-01-02")).toBeNull();
+  });
+
+  test("span allows 31 days and rejects 31 days plus one second", () => {
+    const from = now - 40 * DAY;
+    expect(forecastWindowError(at(from), at(from + 31 * DAY), now)).toBeNull();
+    expect(forecastWindowError(at(from), at(from + 31 * DAY + 1000), now)).toBe(
+      "Invalid range: the maximum span for forecasts is 1 month."
+    );
+  });
+
+  test("future limit allows now + 96 h and rejects one second more", () => {
+    expect(forecastWindowError(at(now), at(now + 96 * HOUR), now)).toBeNull();
+    expect(forecastWindowError(at(now), at(now + 96 * HOUR + 1000), now)).toBe(
+      "Forecasts are limited to 96 hours into the future."
+    );
+  });
+
+  test("does nothing without from and to, and defaults now to Date.now()", () => {
+    expect(forecastWindowError(undefined, undefined, now)).toBeNull();
+    expect(forecastWindowError(at(Date.now()), at(Date.now() + 200 * HOUR))).toBe(
+      "Forecasts are limited to 96 hours into the future."
+    );
   });
 });

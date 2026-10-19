@@ -342,6 +342,137 @@ describe("MCP server", () => {
     expect(getBulkMeasurements).not.toHaveBeenCalled();
   });
 
+  describe("get_forecast", () => {
+    const NOW = Date.UTC(2026, 0, 10);
+
+    beforeEach(() => {
+      jest.useFakeTimers({
+        now: NOW,
+        doNotFake: [
+          "hrtime",
+          "nextTick",
+          "performance",
+          "queueMicrotask",
+          "requestAnimationFrame",
+          "cancelAnimationFrame",
+          "requestIdleCallback",
+          "cancelIdleCallback",
+          "setImmediate",
+          "clearImmediate",
+          "setInterval",
+          "clearInterval",
+          "setTimeout",
+          "clearTimeout"
+        ]
+      });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    test("rejects only one of from/to", async () => {
+      const getForecast = jest.fn();
+      const client = await setup({ getForecast });
+      for (const extra of [{ from: "2026-01-10" }, { to: "2026-01-11" }]) {
+        const result = await client.callTool({
+          name: "get_forecast",
+          arguments: { systemKey: "ABC123", ...extra }
+        });
+        expect(result.isError).toBe(true);
+        expect(JSON.stringify(result.content)).toContain("Provide both from and to, or neither.");
+      }
+      expect(getForecast).not.toHaveBeenCalled();
+    });
+
+    test("rejects from after to before the span check", async () => {
+      const getForecast = jest.fn();
+      const client = await setup({ getForecast });
+      const result = await client.callTool({
+        name: "get_forecast",
+        arguments: { systemKey: "ABC123", from: "2026-03-01", to: "2026-01-01" }
+      });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain("from must not be after to");
+      expect(getForecast).not.toHaveBeenCalled();
+    });
+
+    test("rejects a span above 1 month", async () => {
+      const getForecast = jest.fn();
+      const client = await setup({ getForecast });
+      const result = await client.callTool({
+        name: "get_forecast",
+        arguments: { systemKey: "ABC123", from: "2025-11-01", to: "2025-12-05" }
+      });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain(
+        "Invalid range: the maximum span for forecasts is 1 month."
+      );
+      expect(getForecast).not.toHaveBeenCalled();
+    });
+
+    test("rejects to beyond now + 96 hours", async () => {
+      const getForecast = jest.fn();
+      const client = await setup({ getForecast });
+      const result = await client.callTool({
+        name: "get_forecast",
+        arguments: {
+          systemKey: "ABC123",
+          from: "2026-01-10T00:00:00Z",
+          to: "2026-01-14T00:00:01Z"
+        }
+      });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain(
+        "Forecasts are limited to 96 hours into the future."
+      );
+      expect(getForecast).not.toHaveBeenCalled();
+    });
+
+    test("passes from, to, resolution and category", async () => {
+      const getForecast = jest.fn().mockResolvedValue({ data: [] });
+      const client = await setup({ getForecast });
+      const result = await client.callTool({
+        name: "get_forecast",
+        arguments: {
+          systemKey: "ABC123",
+          from: "2026-01-10T00:00:00Z",
+          to: "2026-01-14T00:00:00Z",
+          resolution: "hour",
+          category: "intraday"
+        }
+      });
+      expect(result.isError).toBeFalsy();
+      expect(getForecast).toHaveBeenCalledWith({
+        systemKey: "ABC123",
+        from: "2026-01-10T00:00:00Z",
+        to: "2026-01-14T00:00:00Z",
+        resolution: "hour",
+        category: "intraday"
+      });
+    });
+
+    test("works without from/to and rejects hoursIntoFuture and bad enums", async () => {
+      const getForecast = jest.fn().mockResolvedValue({ data: [] });
+      const client = await setup({ getForecast });
+      const ok = await client.callTool({
+        name: "get_forecast",
+        arguments: { systemKey: "ABC123" }
+      });
+      expect(ok.isError).toBeFalsy();
+      expect(getForecast).toHaveBeenCalledTimes(1);
+
+      for (const extra of [{ resolution: "day" }, { category: "weekAhead" }]) {
+        const result = await client.callTool({
+          name: "get_forecast",
+          arguments: { systemKey: "ABC123", ...extra }
+        });
+        expect(result.isError).toBe(true);
+      }
+      expect(getForecast).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test("get_satellite_irradiance rejects 15min and enforces the span", async () => {
     const getSatelliteIrradiance = jest.fn().mockResolvedValue({ data: [] });
     const client = await setup({ getSatelliteIrradiance });

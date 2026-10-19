@@ -71,14 +71,6 @@ export const limitSchema = z
   .optional()
   .describe("Max number of items to return (1-1000).");
 
-export const hoursIntoFutureSchema = z
-  .number()
-  .int()
-  .min(0)
-  .max(168)
-  .optional()
-  .describe("Hours into the future to forecast (0-168).");
-
 export const ticketTitleSchema = z
   .string()
   .min(1)
@@ -113,6 +105,10 @@ export const measurementResolutionSchema = z.enum([
 ]);
 
 export const satelliteResolutionSchema = z.enum(["interval", "hour", "day", "month", "year"]);
+
+export const forecastResolutionSchema = z.enum(["fifteen-minutes", "thirty-minutes", "hour"]);
+
+export const forecastCategorySchema = z.enum(["dayAhead", "intraday", "intradayOptimized"]);
 
 export const bulkResolutionSchema = z.enum([
   "interval",
@@ -153,4 +149,32 @@ export function spanError(
   const span = Date.parse(normalizeDate(to)) - Date.parse(normalizeDate(from));
   if (span <= limit.ms) return null;
   return `Invalid range: the maximum span for resolution "${resolution}" is ${limit.label}.`;
+}
+
+const FORECAST_MAX_SPAN: SpanLimit = { ms: 31 * DAY_MS, label: "1 month" };
+const FORECAST_MAX_FUTURE_MS = 96 * 3_600_000;
+
+/** Returns an error message if only one of `from` and `to` is given, otherwise null. */
+export function pairError(from?: string, to?: string): string | null {
+  if ((from === undefined) === (to === undefined)) return null;
+  return "Provide both from and to, or neither.";
+}
+
+/**
+ * Returns an error message if the forecast window exceeds 1 month or reaches more
+ * than 96 hours past `now`, otherwise null. Offset-less datetimes are interpreted as UTC.
+ */
+export function forecastWindowError(
+  from?: string,
+  to?: string,
+  now: number = Date.now()
+): string | null {
+  if (from === undefined || to === undefined) return null;
+  if (spanError(from, to, FORECAST_MAX_SPAN, "forecast")) {
+    return `Invalid range: the maximum span for forecasts is ${FORECAST_MAX_SPAN.label}.`;
+  }
+  if (Date.parse(normalizeDate(to)) > now + FORECAST_MAX_FUTURE_MS) {
+    return "Forecasts are limited to 96 hours into the future.";
+  }
+  return null;
 }

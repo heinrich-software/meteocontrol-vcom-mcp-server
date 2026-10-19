@@ -258,9 +258,10 @@ export class MeasurementsClient extends BaseClient {
     return response.data;
   }
 
-  async getForecastForecast(params: {
+  async getForecast(params: {
     systemKey: string;
-    hours_into_future?: number;
+    from?: string;
+    to?: string;
     format?: string;
     resolution?: string;
     timezone?: string;
@@ -268,8 +269,9 @@ export class MeasurementsClient extends BaseClient {
   }) {
     const path = `/systems/${this.encode(params.systemKey)}/forecasts/forecast`;
     const response = await this._get(path, {
-      hours_into_future: params.hours_into_future,
-      format: params.format,
+      from: params.from,
+      to: params.to,
+      format: params.format ?? "json",
       resolution: params.resolution,
       timezone: params.timezone,
       category: params.category
