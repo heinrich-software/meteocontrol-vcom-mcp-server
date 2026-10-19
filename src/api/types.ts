@@ -9,6 +9,8 @@ export interface VcomClientConfig {
   retryStatusCodes?: number[];
   /** Minimum interval between requests in milliseconds (default: 1000) */
   minInterval?: number;
+  /** Maximum response and request body size in bytes (default: 20000000) */
+  maxResponseBytes?: number;
   /** MeteoControl VCOM username */
   username?: string;
   /** MeteoControl VCOM password */
