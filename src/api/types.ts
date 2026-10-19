@@ -19,6 +19,8 @@ export interface VcomClientConfig {
   clientId?: string;
   /** OAuth client secret (default: the public secret documented by meteocontrol) */
   clientSecret?: string;
+  /** Cache system metadata in memory (default: true) */
+  cache?: boolean;
 }
 
 export interface MeasurementResponse {

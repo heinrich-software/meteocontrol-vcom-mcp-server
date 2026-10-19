@@ -1,4 +1,5 @@
 import { BaseClient } from "./BaseClient";
+import { CACHE_TTL_MS } from "./cacheTtl";
 import { MeasurementPoint, MeasurementResponse } from "./types";
 
 function toNumericValue(raw: unknown): number | null {
@@ -72,7 +73,11 @@ export class MeasurementsClient extends BaseClient {
   }
 
   async getBasicsAbbreviations(systemKey: string) {
-    const response = await this._get(`/systems/${this.encode(systemKey)}/basics/abbreviations`);
+    const response = await this._get(
+      `/systems/${this.encode(systemKey)}/basics/abbreviations`,
+      {},
+      { cacheTtlMs: CACHE_TTL_MS.abbreviations }
+    );
     return response.data;
   }
 

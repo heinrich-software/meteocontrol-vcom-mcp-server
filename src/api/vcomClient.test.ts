@@ -49,7 +49,7 @@ describe("VcomClient", () => {
     it("should delay subsequent requests", async () => {
       mockClientInstance.get.mockResolvedValue({ data: {} });
 
-      const both = Promise.all([client.getSystems(), client.getSystems()]);
+      const both = Promise.all([client.getSystemObject("A"), client.getSystemObject("A")]);
 
       await jest.advanceTimersByTimeAsync(0);
       expect(mockClientInstance.get).toHaveBeenCalledTimes(1);

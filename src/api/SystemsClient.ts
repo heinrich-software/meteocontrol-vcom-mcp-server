@@ -1,8 +1,9 @@
 import { BaseClient } from "./BaseClient";
+import { CACHE_TTL_MS } from "./cacheTtl";
 
 export class SystemsClient extends BaseClient {
   async getSystems() {
-    const response = await this._get(`/systems`);
+    const response = await this._get(`/systems`, {}, { cacheTtlMs: CACHE_TTL_MS.systems });
     return response.data;
   }
 
@@ -12,7 +13,11 @@ export class SystemsClient extends BaseClient {
   }
 
   async getSystemDetails(params: { systemKey: string }) {
-    const response = await this._get(`/systems/${this.encode(params.systemKey)}`);
+    const response = await this._get(
+      `/systems/${this.encode(params.systemKey)}`,
+      {},
+      { cacheTtlMs: CACHE_TTL_MS.systemDetails }
+    );
     return response.data;
   }
 
@@ -22,7 +27,11 @@ export class SystemsClient extends BaseClient {
   }
 
   async getTechnicalData(systemKey: string) {
-    const response = await this._get(`/systems/${this.encode(systemKey)}/technical-data`);
+    const response = await this._get(
+      `/systems/${this.encode(systemKey)}/technical-data`,
+      {},
+      { cacheTtlMs: CACHE_TTL_MS.technicalData }
+    );
     return response.data;
   }
 

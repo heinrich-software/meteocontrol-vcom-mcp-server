@@ -1,14 +1,15 @@
 import { AxiosResponse } from "axios";
-import { HttpSession } from "./HttpSession";
+import { GetOptions, HttpSession } from "./HttpSession";
 
 export abstract class BaseClient {
   constructor(protected readonly session: HttpSession) {}
 
   protected async _get<T = unknown>(
     path: string,
-    params: Record<string, unknown> = {}
+    params: Record<string, unknown> = {},
+    options: GetOptions = {}
   ): Promise<AxiosResponse<T>> {
-    return this.session.get<T>(path, params);
+    return this.session.get<T>(path, params, options);
   }
 
   protected async _post<T = unknown>(

@@ -5,6 +5,7 @@ import {
   blockedUntil,
   parseRateLimit
 } from "./rateLimit";
+import { TtlCache } from "./TtlCache";
 import { VcomClientConfig } from "./types";
 
 export { QuotaExhaustedError };
@@ -29,11 +30,17 @@ export const DEFAULT_CONFIG: Required<VcomClientConfig> = {
   username: "",
   password: "",
   clientId: DEFAULT_OAUTH_CLIENT_ID,
-  clientSecret: DEFAULT_OAUTH_CLIENT_SECRET
+  clientSecret: DEFAULT_OAUTH_CLIENT_SECRET,
+  cache: true
 };
 
 type RetryableRequestConfig = InternalAxiosRequestConfig & { _retry?: boolean };
 type HttpMethod = "GET" | "POST" | "PATCH";
+
+export interface GetOptions {
+  /** Cache the response in memory for this many milliseconds. */
+  cacheTtlMs?: number;
+}
 
 const MAX_BACKOFF_MS = 30000;
 const BEARER_PREFIX = "Bearer ";
@@ -54,6 +61,15 @@ export function isResponseTooLarge(error: unknown): boolean {
   };
   if (typeof message === "string" && message.includes("maxContentLength")) return true;
   return code === "ERR_BAD_RESPONSE" && !response;
+}
+
+/** Path plus params with sorted keys. Undefined values are dropped like axios does. */
+function cacheKey(path: string, params: Record<string, unknown>): string {
+  const sorted = Object.keys(params)
+    .filter((key) => params[key] !== undefined)
+    .sort()
+    .map((key) => [key, params[key]]);
+  return `${path}?${JSON.stringify(sorted)}`;
 }
 
 function isPositiveNumber(value: unknown): value is number {
@@ -82,10 +98,12 @@ export class HttpSession {
   private loginPromise: Promise<void> | null = null;
   private lastRequestTime: number = 0;
   private rateLimitedUntil: number = 0;
+  private readonly cache: TtlCache | null;
 
   constructor(apiKey: string, config: VcomClientConfig = {}) {
     this.apiKey = apiKey;
     this.config = { ...DEFAULT_CONFIG, ...config };
+    this.cache = this.config.cache === false ? null : new TtlCache();
 
     this.client = axios.create({
       baseURL: BASE_URL,
@@ -115,9 +133,13 @@ export class HttpSession {
 
   async get<T = unknown>(
     path: string,
-    params: Record<string, unknown> = {}
+    params: Record<string, unknown> = {},
+    options: GetOptions = {}
   ): Promise<AxiosResponse<T>> {
-    return this.executeWithRetry("GET", () => this.client.get<T>(path, { params }));
+    const load = () => this.executeWithRetry("GET", () => this.client.get<T>(path, { params }));
+    const { cacheTtlMs } = options;
+    if (!this.cache || cacheTtlMs === undefined) return load();
+    return this.cache.getOrLoad(cacheKey(path, params), cacheTtlMs, load);
   }
 
   async post<T = unknown>(

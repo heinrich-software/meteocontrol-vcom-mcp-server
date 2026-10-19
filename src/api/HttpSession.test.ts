@@ -779,6 +779,91 @@ describe("HttpSession", () => {
       await request;
     });
   });
+
+  describe("metadata cache", () => {
+    const ttl = { cacheTtlMs: 60_000 };
+
+    it("cached get sends one request for two calls", async () => {
+      instance.get.mockResolvedValue({ data: { n: 1 } });
+      const session = createSession();
+
+      const first = await session.get("/systems", {}, ttl);
+      const second = await session.get("/systems", {}, ttl);
+
+      expect(instance.get).toHaveBeenCalledTimes(1);
+      expect(second).toBe(first);
+    });
+
+    it("cache false sends every request", async () => {
+      instance.get.mockResolvedValue({ data: {} });
+      const session = createSession({ cache: false });
+
+      await session.get("/systems", {}, ttl);
+      await session.get("/systems", {}, ttl);
+
+      expect(instance.get).toHaveBeenCalledTimes(2);
+    });
+
+    it("different params use different cache entries", async () => {
+      instance.get.mockResolvedValue({ data: {} });
+      const session = createSession();
+
+      await session.get("/systems", { a: 1 }, ttl);
+      await session.get("/systems", { a: 2 }, ttl);
+      await session.get("/systems", { a: 1 }, ttl);
+
+      expect(instance.get).toHaveBeenCalledTimes(2);
+    });
+
+    it("param order and undefined values do not change the cache key", async () => {
+      instance.get.mockResolvedValue({ data: {} });
+      const session = createSession();
+
+      await session.get("/systems", { a: 1, b: 2, c: undefined }, ttl);
+      await session.get("/systems", { b: 2, a: 1 }, ttl);
+
+      expect(instance.get).toHaveBeenCalledTimes(1);
+    });
+
+    it("get without cacheTtlMs is never cached", async () => {
+      instance.get.mockResolvedValue({ data: {} });
+      const session = createSession();
+
+      await session.get("/systems");
+      await session.get("/systems");
+
+      expect(instance.get).toHaveBeenCalledTimes(2);
+    });
+
+    it("reloads after the ttl elapsed", async () => {
+      jest.useFakeTimers();
+      try {
+        instance.get.mockResolvedValue({ data: {} });
+        const session = createSession();
+
+        await session.get("/systems", {}, ttl);
+        await jest.advanceTimersByTimeAsync(60_000);
+        await session.get("/systems", {}, ttl);
+
+        expect(instance.get).toHaveBeenCalledTimes(2);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("a failed request is not cached", async () => {
+      instance.get
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 404 } })
+        .mockResolvedValueOnce({ data: { ok: true } });
+      const session = createSession();
+
+      await expect(session.get("/systems/X", {}, ttl)).rejects.toBeDefined();
+      const result = await session.get("/systems/X", {}, ttl);
+
+      expect(result.data).toEqual({ ok: true });
+      expect(instance.get).toHaveBeenCalledTimes(2);
+    });
+  });
 });
 
 describe("isResponseTooLarge", () => {

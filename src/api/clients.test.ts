@@ -1,7 +1,15 @@
+import { CACHE_TTL_MS } from "./cacheTtl";
 import { HttpSession } from "./HttpSession";
 import { MeasurementsClient } from "./MeasurementsClient";
 import { SystemsClient } from "./SystemsClient";
 import { TicketsClient } from "./TicketsClient";
+
+const CACHE_OPTIONS: Record<string, { cacheTtlMs: number }> = {
+  getSystems: { cacheTtlMs: CACHE_TTL_MS.systems },
+  getSystemDetails: { cacheTtlMs: CACHE_TTL_MS.systemDetails },
+  getTechnicalData: { cacheTtlMs: CACHE_TTL_MS.technicalData },
+  getBasicsAbbreviations: { cacheTtlMs: CACHE_TTL_MS.abbreviations }
+};
 
 function createSession(data: unknown = { ok: true }) {
   const get = jest.fn().mockResolvedValue({ data });
@@ -25,7 +33,7 @@ describe("SystemsClient", () => {
 
     const result = await client[method](...args);
 
-    expect(get).toHaveBeenCalledWith(path, params);
+    expect(get).toHaveBeenCalledWith(path, params, CACHE_OPTIONS[method] ?? {});
     expect(result).toEqual({ result: method });
   });
 });
@@ -36,7 +44,7 @@ describe("TicketsClient virtual meters", () => {
 
     const result = await new TicketsClient(session).getVirtualMeter("SYS 1", "d/1");
 
-    expect(get).toHaveBeenCalledWith("/systems/SYS%201/virtual-meters/d%2F1", {});
+    expect(get).toHaveBeenCalledWith("/systems/SYS%201/virtual-meters/d%2F1", {}, {});
     expect(result).toEqual({ id: "d1" });
   });
 
@@ -51,11 +59,15 @@ describe("TicketsClient virtual meters", () => {
       type: "manual"
     });
 
-    expect(get).toHaveBeenCalledWith("/systems/SYS1/virtual-meters/D1/readings", {
-      from: "2026-01-01",
-      to: "2026-01-02",
-      type: "manual"
-    });
+    expect(get).toHaveBeenCalledWith(
+      "/systems/SYS1/virtual-meters/D1/readings",
+      {
+        from: "2026-01-01",
+        to: "2026-01-02",
+        type: "manual"
+      },
+      {}
+    );
     expect(result).toEqual([{ value: 1 }]);
   });
 });
@@ -72,10 +84,14 @@ describe("MeasurementsClient", () => {
       resolution: "day"
     });
 
-    expect(get).toHaveBeenCalledWith("/systems/abbreviations/E_Z_EVU,G%20M/measurements", {
-      ...range,
-      resolution: "day"
-    });
+    expect(get).toHaveBeenCalledWith(
+      "/systems/abbreviations/E_Z_EVU,G%20M/measurements",
+      {
+        ...range,
+        resolution: "day"
+      },
+      {}
+    );
     expect(result).toEqual({ data: [] });
   });
 
@@ -107,7 +123,7 @@ describe("MeasurementsClient", () => {
         measurementType: ["E_Z_EVU"]
       });
 
-      expect(get).toHaveBeenCalledWith("/systems/abbreviations/E_Z_EVU/measurements", range);
+      expect(get).toHaveBeenCalledWith("/systems/abbreviations/E_Z_EVU/measurements", range, {});
       expect(result.measurements).toEqual([
         { timestamp: "t1", type: "E_Z_EVU", value: 1.5, systemKey: "SYS1" },
         { timestamp: "t2", type: "E_Z_EVU", value: 2, systemKey: "SYS1" },
@@ -230,7 +246,7 @@ describe("MeasurementsClient", () => {
 
     const result = await client[method](...args);
 
-    expect(get).toHaveBeenCalledWith(path, params);
+    expect(get).toHaveBeenCalledWith(path, params, CACHE_OPTIONS[method] ?? {});
     expect(result).toEqual({ result: method });
   });
 });
