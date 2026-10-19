@@ -64,8 +64,6 @@ export class HttpSession {
     });
 
     this.client.interceptors.request.use(async (requestConfig) => {
-      if (requestConfig.url === "/login") return requestConfig;
-
       await this.ensureAuthenticated();
       if (this.accessToken) {
         requestConfig.headers.Authorization = `${BEARER_PREFIX}${this.accessToken}`;
@@ -102,12 +100,7 @@ export class HttpSession {
 
   private async handleResponseError(error: AxiosError): Promise<unknown> {
     const originalRequest = error.config as RetryableRequestConfig | undefined;
-    if (
-      error.response?.status !== 401 ||
-      !originalRequest ||
-      originalRequest._retry ||
-      originalRequest.url === "/login"
-    ) {
+    if (error.response?.status !== 401 || !originalRequest || originalRequest._retry) {
       return Promise.reject(error);
     }
 

@@ -19,10 +19,6 @@ import {
   ticketTitleSchema
 } from "./validation";
 
-/**
- * Creates and configures the MCP server, registering all tools and resources
- * against the given VcomClient and Logger instances.
- */
 const READ_ONLY_ANNOTATIONS = { readOnlyHint: true, openWorldHint: true } as const;
 const LOCAL_READ_ONLY_ANNOTATIONS = { readOnlyHint: true, openWorldHint: false } as const;
 const WRITE_CREATE_ANNOTATIONS = {
@@ -42,6 +38,13 @@ export interface ServerOptions {
   enableWriteTools: boolean;
 }
 
+/**
+ * Creates and configures the MCP server, registering all tools and resources
+ * against the given VcomClient and Logger instances.
+ *
+ * @param options.enableWriteTools When true, the ticket write tools
+ *   (`create_ticket`, `update_ticket`) are registered. Defaults to false.
+ */
 export function createServer(
   client: VcomClient,
   logger: Logger,

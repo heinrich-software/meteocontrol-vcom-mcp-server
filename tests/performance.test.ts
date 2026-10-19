@@ -55,8 +55,6 @@ describe("Performance Benchmark", () => {
     const end = Date.now();
     const duration = end - start;
 
-    console.log(`Duration for 3 types: ${duration}ms`);
-
     // Total wait time should be (N-1) * minInterval + last request duration
     const expectedDuration = (types.length - 1) * 500 + 100;
 
