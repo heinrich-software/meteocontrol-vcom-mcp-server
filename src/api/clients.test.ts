@@ -1,0 +1,236 @@
+import { HttpSession } from "./HttpSession";
+import { MeasurementsClient } from "./MeasurementsClient";
+import { SystemsClient } from "./SystemsClient";
+import { TicketsClient } from "./TicketsClient";
+
+function createSession(data: unknown = { ok: true }) {
+  const get = jest.fn().mockResolvedValue({ data });
+  return { get, session: { get } as unknown as HttpSession };
+}
+
+describe("SystemsClient", () => {
+  it.each([
+    ["getSystems", [], "/systems", {}],
+    ["getAbbreviations", [], "/systems/abbreviations", {}],
+    ["getSystemDetails", [{ systemKey: "A B" }], "/systems/A%20B", {}],
+    ["getSystemObject", ["A/B"], "/systems/A%2FB", {}],
+    ["getTechnicalData", ["ABC12"], "/systems/ABC12/technical-data", {}],
+    ["getLastDataInput", ["ABC12"], "/systems/ABC12/technical-data/last-data-input", {}]
+  ] as const)("%s requests the expected path", async (method, args, path, params) => {
+    const { get, session } = createSession({ result: method });
+    const client = new SystemsClient(session) as unknown as Record<
+      string,
+      (...a: unknown[]) => Promise<unknown>
+    >;
+
+    const result = await client[method](...args);
+
+    expect(get).toHaveBeenCalledWith(path, params);
+    expect(result).toEqual({ result: method });
+  });
+});
+
+describe("TicketsClient virtual meters", () => {
+  it("getVirtualMeter encodes system key and device id", async () => {
+    const { get, session } = createSession({ id: "d1" });
+
+    const result = await new TicketsClient(session).getVirtualMeter("SYS 1", "d/1");
+
+    expect(get).toHaveBeenCalledWith("/systems/SYS%201/virtual-meters/d%2F1", {});
+    expect(result).toEqual({ id: "d1" });
+  });
+
+  it("getVirtualMeterReadings passes range and type", async () => {
+    const { get, session } = createSession([{ value: 1 }]);
+
+    const result = await new TicketsClient(session).getVirtualMeterReadings({
+      systemKey: "SYS1",
+      deviceId: "D1",
+      from: "2026-01-01",
+      to: "2026-01-02",
+      type: "manual"
+    });
+
+    expect(get).toHaveBeenCalledWith("/systems/SYS1/virtual-meters/D1/readings", {
+      from: "2026-01-01",
+      to: "2026-01-02",
+      type: "manual"
+    });
+    expect(result).toEqual([{ value: 1 }]);
+  });
+});
+
+describe("MeasurementsClient", () => {
+  const range = { from: "2026-01-01T00:00:00+00:00", to: "2026-01-02T00:00:00+00:00" };
+
+  it("getAbbreviationMeasurements joins encoded ids", async () => {
+    const { get, session } = createSession({ data: [] });
+
+    const result = await new MeasurementsClient(session).getAbbreviationMeasurements({
+      abbreviationIds: ["E_Z_EVU", "G M"],
+      ...range,
+      resolution: "day"
+    });
+
+    expect(get).toHaveBeenCalledWith("/systems/abbreviations/E_Z_EVU,G%20M/measurements", {
+      ...range,
+      resolution: "day"
+    });
+    expect(result).toEqual({ data: [] });
+  });
+
+  describe("getMeasurements", () => {
+    it("keeps only the requested system and converts values to numbers or null", async () => {
+      const { get, session } = createSession({
+        data: [
+          {
+            systemKey: "SYS1",
+            E_Z_EVU: [
+              { timestamp: "t1", value: "1.5" },
+              { timestamp: "t2", value: 2 },
+              { timestamp: "t3", value: "" },
+              { timestamp: "t4", value: "abc" },
+              { timestamp: "t5", value: null },
+              { timestamp: "t6", value: Infinity }
+            ]
+          },
+          { systemKey: "OTHER", E_Z_EVU: [{ timestamp: "t7", value: 9 }] },
+          { systemKey: "SYS1" },
+          { systemKey: "SYS1", E_Z_EVU: "not-an-array" }
+        ]
+      });
+
+      const result = await new MeasurementsClient(session).getMeasurements({
+        systemKey: "SYS1",
+        startDate: range.from,
+        endDate: range.to,
+        measurementType: ["E_Z_EVU"]
+      });
+
+      expect(get).toHaveBeenCalledWith("/systems/abbreviations/E_Z_EVU/measurements", range);
+      expect(result.measurements).toEqual([
+        { timestamp: "t1", type: "E_Z_EVU", value: 1.5, systemKey: "SYS1" },
+        { timestamp: "t2", type: "E_Z_EVU", value: 2, systemKey: "SYS1" },
+        { timestamp: "t3", type: "E_Z_EVU", value: null, systemKey: "SYS1" },
+        { timestamp: "t4", type: "E_Z_EVU", value: null, systemKey: "SYS1" },
+        { timestamp: "t5", type: "E_Z_EVU", value: null, systemKey: "SYS1" },
+        { timestamp: "t6", type: "E_Z_EVU", value: null, systemKey: "SYS1" }
+      ]);
+    });
+
+    it("returns no points for a response without a data array", async () => {
+      const { session } = createSession({ data: "nope" });
+
+      const result = await new MeasurementsClient(session).getMeasurements({
+        systemKey: "SYS1",
+        startDate: range.from,
+        endDate: range.to,
+        measurementType: ["A", "B"]
+      });
+
+      expect(result).toEqual({ measurements: [] });
+    });
+  });
+
+  it.each([
+    [
+      "getBulkMeasurements",
+      [{ systemKey: "S 1", ...range }],
+      "/systems/S%201/bulk/measurements",
+      range
+    ],
+    ["getBasicsAbbreviations", ["S1"], "/systems/S1/basics/abbreviations", {}],
+    ["getBasicsAbbreviationInfo", ["S1", "A/1"], "/systems/S1/basics/abbreviations/A%2F1", {}],
+    [
+      "getBasicsAbbreviationMeasurements",
+      [{ systemKey: "S1", abbreviationId: "A1", ...range, resolution: "day", includeInterval: 1 }],
+      "/systems/S1/basics/abbreviations/A1/measurements",
+      { ...range, resolution: "day", includeInterval: 1 }
+    ],
+    [
+      "getBasicsBulkMeasurements",
+      [{ systemKey: "S1", ...range, format: "csv", abbreviations: "A1,A2", precision: 2 }],
+      "/systems/S1/basics/bulk/measurements",
+      {
+        ...range,
+        format: "csv",
+        abbreviations: "A1,A2",
+        includeInterval: undefined,
+        delimiter: undefined,
+        lineBreak: undefined,
+        decimalPoint: undefined,
+        emptyPlaceholder: undefined,
+        precision: 2
+      }
+    ],
+    ["getCalculationsAbbreviations", ["S1"], "/systems/S1/calculations/abbreviations", {}],
+    [
+      "getCalculationsAbbreviationInfo",
+      ["S1", "A1"],
+      "/systems/S1/calculations/abbreviations/A1",
+      {}
+    ],
+    [
+      "getCalculationsAbbreviationMeasurements",
+      [{ systemKey: "S1", abbreviationId: "A1", ...range, resolution: "month" }],
+      "/systems/S1/calculations/abbreviations/A1/measurements",
+      { ...range, resolution: "month" }
+    ],
+    [
+      "getCalculationsBulkMeasurements",
+      [{ systemKey: "S1", ...range, format: "json", decimalPoint: "," }],
+      "/systems/S1/calculations/bulk/measurements",
+      {
+        ...range,
+        format: "json",
+        abbreviations: undefined,
+        delimiter: undefined,
+        lineBreak: undefined,
+        decimalPoint: ",",
+        emptyPlaceholder: undefined,
+        precision: undefined
+      }
+    ],
+    [
+      "getCalculationsSimulation",
+      [{ systemKey: "S1", ...range, resolution: "day", considerPowerControl: true }],
+      "/systems/S1/calculations/simulation",
+      { ...range, resolution: "day", considerPowerControl: true }
+    ],
+    [
+      "getSatelliteIrradiance",
+      [{ systemKey: "S1", ...range, resolution: "day" }],
+      "/systems/S1/satellite/irradiance",
+      { ...range, resolution: "day" }
+    ],
+    [
+      "getForecastYieldSpecificEnergy",
+      [{ systemKey: "S1", ...range }],
+      "/systems/S1/forecasts/yield/specific-energy",
+      range
+    ],
+    [
+      "getForecastForecast",
+      [{ systemKey: "S1", hours_into_future: 24, format: "json", timezone: "UTC" }],
+      "/systems/S1/forecasts/forecast",
+      {
+        hours_into_future: 24,
+        format: "json",
+        resolution: undefined,
+        timezone: "UTC",
+        category: undefined
+      }
+    ]
+  ] as const)("%s requests the expected path and params", async (method, args, path, params) => {
+    const { get, session } = createSession({ result: method });
+    const client = new MeasurementsClient(session) as unknown as Record<
+      string,
+      (...a: unknown[]) => Promise<unknown>
+    >;
+
+    const result = await client[method](...args);
+
+    expect(get).toHaveBeenCalledWith(path, params);
+    expect(result).toEqual({ result: method });
+  });
+});
