@@ -80,7 +80,7 @@ The server registers 28 read-only tools. `create_ticket` and `update_ticket` are
 | `get_inverter_pr` | Get the performance ratio per inverter. |
 | `get_kpi_targets` | Get the 12 monthly PR or availability targets. |
 | `get_environmental_savings` | Get CO2 savings or tree equivalents. |
-| `get_yield_projection` | Get the long-term specific energy yield (kWh/kWp) per month. |
+| `get_yield_projection` | Get the long-term specific energy yield per month. |
 
 **Portfolio**
 

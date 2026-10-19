@@ -91,7 +91,7 @@ export function registerTicketDetailTools(
     {
       title: "List ticket causes",
       description:
-        "List the ticket causes known to VCOM as strings. Takes no input; use these values for the cause field of create_ticket and update_ticket.",
+        "List ticket cause values known to VCOM. Takes no input; use these values for the cause field of create_ticket and update_ticket when write tools are enabled.",
       inputSchema: {},
       annotations: READ_ONLY_ANNOTATIONS
     },

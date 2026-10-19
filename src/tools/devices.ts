@@ -194,7 +194,7 @@ export function registerDeviceTools(
     {
       title: "Get device bulk measurements",
       description:
-        "Get measurements of many devices of one type in one call, grouped by timestamp. Get systemKey from get_systems, device IDs from get_devices and abbreviations from get_device_abbreviations. The time range is at most 24 hours.",
+        "Get measurements of many devices of one type in one call, grouped by timestamp. Get systemKey from get_systems, device IDs from get_devices and abbreviations from get_device_abbreviations. The time range is at most 24 hours; at most 50 device IDs and 20 abbreviations.",
       inputSchema: {
         systemKey: systemKeySchema,
         deviceType: deviceTypeField,

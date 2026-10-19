@@ -59,7 +59,7 @@ Each file in `src/tools/` exports a `register*` function that registers tools wi
 3. `withAuditLog()` wraps the call and writes audit entries.
 4. `handleApiError()` maps failures to safe messages.
 
-Every handler passes `extra.signal` (the cancellation signal of the MCP request) to the client call. See [Cancellation](#cancellation).
+Tool handlers pass `extra.signal` to API client calls. GET requests can pass it to Axios; writes use it for local waits only. See [Cancellation](#cancellation).
 
 `handleApiError` maps cancellations (`Request cancelled in <tool>.`), `QuotaExhaustedError`, oversized responses, HTTP status codes (fixed texts per status), network errors and other errors. Raw API messages are never passed on.
 
@@ -174,7 +174,7 @@ Other rules:
 
 ### Cancellation
 
-Each MCP tool call carries an `AbortSignal` (`extra.signal`). The handler passes it through the client to `HttpSession`, which honors it at every wait and at the HTTP request.
+Each MCP tool call carries an `AbortSignal` (`extra.signal`). `HttpSession` honors it during local waits. GET requests also pass it to Axios. POST and PATCH do not pass it to Axios after a write is sent, because the write outcome could otherwise be ambiguous.
 
 ```mermaid
 sequenceDiagram
@@ -186,11 +186,11 @@ sequenceDiagram
     C->>T: tools/call
     T->>S: get(path, params, { signal })
     S->>S: throttle / reset wait / backoff (abortableSleep)
-    S->>A: HTTP request (signal)
+    S->>A: HTTP request (GET includes signal; writes do not)
     C--xT: cancel
     T-->>S: signal aborted
     S-->>T: AbortError
-    T-->>C: Error in tool: Request cancelled in tool.
+    T-->>C: Local error result (delivery after MCP cancellation is not guaranteed)
 ```
 
 - `src/api/abort.ts` provides `createAbortError`, `isAbortError`, `throwIfAborted`, `abortableSleep` and `raceAbort`. `abortableSleep` rejects at once and clears its timer and listener.
@@ -208,7 +208,7 @@ sequenceDiagram
 - Loading is single-flight per key: parallel requests for the same key share one API call.
 - Rejected loads are not stored.
 - Cached values are returned as is, not copied. Callers must not change them.
-- TTLs are in `src/api/cacheTtl.ts`: systems list and system details 10 minutes; technical data, device lists and KPI targets 1 hour; basics, calculation, device and portfolio abbreviations and ticket causes 24 hours.
+- TTLs are in `src/api/cacheTtl.ts`: systems list and system details 10 minutes; technical data, device lists and KPI targets 1 hour; basics, calculation, device and portfolio abbreviations and ticket causes 24 hours. These are static metadata entries; changing measurements and statuses are not cached.
 - `METEOCONTROL_CACHE=false` creates the session without a cache.
 
 ## Security and sanitization
@@ -231,4 +231,4 @@ The project uses [Jest](https://jestjs.io/) with `ts-jest`.
 - **Protocol tests** (`src/server.test.ts`) connect an MCP client to the server over an in-memory transport and call the tools with a mock client.
 - **Timing tests** use fake timers. They do not assert wall-clock durations.
 - **Coverage**: `npm run test:ci` runs Jest with these global thresholds from `jest.config.js`: statements 85%, branches 85%, functions 90%, lines 85%. `src/index.ts` is excluded from coverage.
-- **Smoke check**: `npm run smoke` runs a read-only check against the live API (time, systems, abbreviations, inverter devices, ticket causes). It prints only counts and statuses, treats 403 and 404 of optional features as "skipped" and is not part of CI.
+- **Smoke check**: `npm run smoke` runs bounded read-only checks against the live API, including discovered device, portfolio, analytics, alarm and ticket data. It prints only counts and statuses, treats 403 and 404 of optional features as "skipped" and is not part of CI. `npm run test:smoke-script` tests its ID discovery and skip helpers offline.

@@ -573,6 +573,15 @@ describe("HttpSession", () => {
   });
 
   describe("cancellation", () => {
+    it("does not start a cached load for a pre-aborted caller", async () => {
+      const session = createSession();
+      const controller = new AbortController();
+      controller.abort();
+      await expect(
+        session.get("/systems", {}, { cacheTtlMs: 1000, signal: controller.signal })
+      ).rejects.toMatchObject({ name: "AbortError" });
+      expect(instance.get).not.toHaveBeenCalled();
+    });
     const NOW = new Date("2016-02-25T10:31:57.000Z");
 
     beforeEach(() => {
@@ -670,8 +679,8 @@ describe("HttpSession", () => {
       await session.patch("/c", { y: 2 }, { signal });
 
       expect(instance.get).toHaveBeenCalledWith("/a", { params: { p: 1 }, signal });
-      expect(instance.post).toHaveBeenCalledWith("/b", { x: 1 }, { signal });
-      expect(instance.patch).toHaveBeenCalledWith("/c", { y: 2 }, { signal });
+      expect(instance.post).toHaveBeenCalledWith("/b", { x: 1 });
+      expect(instance.patch).toHaveBeenCalledWith("/c", { y: 2 });
     });
 
     it("an aborted axios request is not retried", async () => {

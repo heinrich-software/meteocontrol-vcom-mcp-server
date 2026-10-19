@@ -28,7 +28,7 @@ const CALCULATION_RESOLUTION_ERROR =
 const sourceEnum = z.enum(["basics", "calculations"]);
 
 const measurementSourceSchema = sourceEnum.describe(
-  'Data source, defaults to "basics" (measured values). "calculations" returns VCOM-calculated values such as PR (performance ratio, %), VFG (availability) and E_N (normalized production).'
+  'Data source, defaults to "basics" (measured values). "calculations" returns VCOM-calculated values such as PR (performance ratio), VFG (availability) and E_N (normalized production).'
 );
 
 const abbreviationSourceSchema = sourceEnum.describe(
@@ -77,7 +77,7 @@ export function registerMeasurementTools(
     {
       title: "Get measurements",
       description:
-        'Get measurements of a system for a time range as a flat list of timestamp, type and value points; values may be null when VCOM reports no numeric value. Get systemKey from get_systems and the IDs from get_abbreviations (same source). Max 20 IDs, and every 5 IDs cost one API request; max span depends on resolution (see resolution). With source "calculations" it returns PR (performance ratio, %), VFG (availability) and E_N (normalized production), only in day, month or year resolution.',
+        'Get measurements of a system for a time range as a flat list of timestamp, type and value points; values may be null when VCOM reports no numeric value. Get systemKey from get_systems and the IDs from get_abbreviations (same source). Max 20 IDs, and every 5 IDs cost one API request; max span depends on resolution (see resolution). With source "calculations" it returns PR (performance ratio), VFG (availability) and E_N (normalized production), only in day, month or year resolution.',
       inputSchema: {
         systemKey: systemKeySchema,
         startDate: dateSchema.describe("Start date in YYYY-MM-DD or ISO 8601 format."),
@@ -144,7 +144,7 @@ export function registerMeasurementTools(
     {
       title: "Get bulk measurements",
       description:
-        "Get bulk measurements of a system for a time range, grouped by timestamp, optionally filtered by abbreviations and devices. Get systemKey from get_systems, abbreviations from get_abbreviations and device IDs from get_devices. The time range is at most 24 hours.",
+        "Get bulk measurements of a system for a time range, grouped by timestamp, optionally filtered by abbreviations and devices. Get systemKey from get_systems, abbreviations from get_abbreviations and device IDs from get_devices. The time range is at most 24 hours; at most 20 abbreviations and 50 device IDs.",
       inputSchema: {
         systemKey: systemKeySchema,
         from: dateSchema.describe("Start date/time in YYYY-MM-DD or ISO 8601 format."),
@@ -239,7 +239,7 @@ export function registerMeasurementTools(
   server.registerTool(
     "get_forecast",
     {
-      title: "Get yield forecast",
+      title: "Get power forecast",
       description:
         "Get the short-term power forecast of a system. Get systemKey from get_systems. Without from and to the API returns now to now + 48 hours; with both, the span is at most 1 month and future values reach at most 96 hours. A category above the contract category returns 403. For long-term monthly yield use get_yield_projection.",
       inputSchema: {

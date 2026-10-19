@@ -1,7 +1,7 @@
 {
   "name": "meteocontrol-vcom-mcp-server",
   "version": "1.1.0",
-  "description": "MCP server for the meteocontrol VCOM Cloud API — query solar/PV system data, measurements, forecasts, and tickets from LLMs",
+  "description": "MCP server for meteocontrol VCOM Cloud API — query solar/PV systems, devices, measurements, analytics, portfolios, alarms, forecasts, and tickets",
   "license": "MIT",
   "author": "Eugen Heinrich",
   "homepage": "https://github.com/heinrich-software/meteocontrol-vcom-mcp-server#readme",
@@ -45,6 +45,7 @@
     "build": "tsc -p tsconfig.build.json",
     "test": "jest",
     "test:ci": "jest --coverage",
+    "test:smoke-script": "node --test scripts/smoke.test.mjs",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",

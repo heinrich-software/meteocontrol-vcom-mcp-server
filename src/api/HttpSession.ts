@@ -136,6 +136,7 @@ export class HttpSession {
     options: RequestOptions = {}
   ): Promise<ApiResponse<T>> {
     const { cacheTtlMs, signal } = options;
+    throwIfAborted(signal);
     const load = (loadSignal?: AbortSignal) =>
       this.executeWithRetry(
         "GET",
@@ -156,7 +157,7 @@ export class HttpSession {
     options: RequestOptions = {}
   ): Promise<ApiResponse<T>> {
     const { signal } = options;
-    return this.executeWithRetry("POST", () => this.client.post<T>(path, data, { signal }), signal);
+    return this.executeWithRetry("POST", () => this.client.post<T>(path, data), signal);
   }
 
   async patch<T = unknown>(
@@ -165,11 +166,7 @@ export class HttpSession {
     options: RequestOptions = {}
   ): Promise<ApiResponse<T>> {
     const { signal } = options;
-    return this.executeWithRetry(
-      "PATCH",
-      () => this.client.patch<T>(path, data, { signal }),
-      signal
-    );
+    return this.executeWithRetry("PATCH", () => this.client.patch<T>(path, data), signal);
   }
 
   private async handleResponseError(error: AxiosError): Promise<unknown> {

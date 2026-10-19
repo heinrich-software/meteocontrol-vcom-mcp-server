@@ -4,6 +4,14 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import {
+  firstAbbreviation,
+  firstDeviceId,
+  firstSystemKey,
+  firstTicketId,
+  isOptionalUnavailable,
+  itemCount
+} from "./smoke-utils.mjs";
 
 const REQUIRED_ENV = ["METEOCONTROL_API_KEY", "METEOCONTROL_USERNAME", "METEOCONTROL_PASSWORD"];
 const missing = REQUIRED_ENV.filter((name) => !process.env[name]);
@@ -13,55 +21,28 @@ if (missing.length > 0) {
 }
 
 const serverPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dist/index.js");
-
-function countItems(result) {
-  const text = result.content?.find((part) => part.type === "text")?.text;
-  if (!text) return 0;
-  try {
-    const parsed = JSON.parse(text);
-    if (Array.isArray(parsed)) return parsed.length;
-    if (Array.isArray(parsed?.data)) return parsed.data.length;
-    return parsed && typeof parsed === "object" ? Object.keys(parsed).length : 1;
-  } catch {
-    return 1;
-  }
-}
-
-function firstSystemKey(result) {
-  const text = result.content?.find((part) => part.type === "text")?.text;
-  try {
-    const parsed = JSON.parse(text ?? "");
-    const systems = Array.isArray(parsed) ? parsed : parsed?.data;
-    return Array.isArray(systems) ? systems[0]?.key : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: [serverPath],
   env: { ...process.env }
 });
 const client = new Client({ name: "vcom-smoke", version: "1.1.0" });
-
+const previousDay = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
 let failed = false;
+
 try {
   await client.connect(transport);
   const { tools } = await client.listTools();
   console.log(`tools: ${tools.length}`);
 
-  // Optional features answer 403 (not in the plan) or 404 (no such data): not a failure.
-  const SKIPPED_MARKERS = ["Access denied", "Resource not found"];
-
   async function runCall(name, args, { optional = false } = {}) {
     const result = await client.callTool({ name, arguments: args });
     if (!result.isError) {
-      console.log(`${name}: ok, items: ${countItems(result)}`);
+      console.log(`${name}: ok, items: ${itemCount(result)}`);
       return result;
     }
     const text = result.content?.find((part) => part.type === "text")?.text ?? "";
-    if (optional && SKIPPED_MARKERS.some((marker) => text.includes(marker))) {
+    if (optional && isOptionalUnavailable(text)) {
       console.log(`${name}: skipped, feature not available`);
       return undefined;
     }
@@ -74,13 +55,61 @@ try {
   const systems = await runCall("get_systems", {});
   const systemKey = systems ? firstSystemKey(systems) : undefined;
 
-  if (systemKey) {
-    await runCall("get_abbreviations", { systemKey });
-    await runCall("get_devices", { systemKey, deviceType: "inverters" }, { optional: true });
+  if (!systemKey) {
+    console.log("system-scoped checks: skipped, no discovered system key");
   } else {
-    console.log("get_abbreviations: skipped, no system available");
-    console.log("get_devices: skipped, no system available");
+    await runCall("get_system_details", { systemKey }, { optional: true });
+    await runCall("get_technical_data", { systemKey }, { optional: true });
+    await runCall("get_abbreviations", { systemKey }, { optional: true });
+    await runCall("get_simulation", {
+      systemKey,
+      from: previousDay,
+      to: previousDay,
+      resolution: "day"
+    }, { optional: true });
+    await runCall("get_kpi_targets", { systemKey, kind: "pr" }, { optional: true });
+    await runCall("get_environmental_savings", { systemKey, kind: "co2" }, { optional: true });
+    await runCall("get_alarms", { systemKey: [systemKey], status: ["open"] }, { optional: true });
+    const tickets = await runCall("get_tickets", { systemKey, status: ["open"] }, { optional: true });
+    const ticketId = tickets ? firstTicketId(tickets) : undefined;
+    if (ticketId) await runCall("get_ticket", { ticketId }, { optional: true });
+    else console.log("get_ticket: skipped, no numeric ticket ID returned");
+
+    const devices = await runCall("get_devices", { systemKey, deviceType: "inverters" }, { optional: true });
+    const deviceId = devices ? firstDeviceId(devices) : undefined;
+    if (deviceId) {
+      const abbreviations = await runCall("get_device_abbreviations", {
+        systemKey,
+        deviceType: "inverters",
+        deviceId
+      }, { optional: true });
+      const abbreviation = abbreviations ? firstAbbreviation(abbreviations) : undefined;
+      if (abbreviation) {
+        await runCall("get_device_measurements", {
+          systemKey,
+          deviceType: "inverters",
+          deviceIds: [deviceId],
+          abbreviations: [abbreviation],
+          from: previousDay,
+          to: previousDay,
+          resolution: "day"
+        }, { optional: true });
+      } else console.log("get_device_measurements: skipped, no abbreviation returned");
+    } else console.log("device detail checks: skipped, no discovered device ID");
   }
+
+  const portfolioAbbreviations = await runCall("get_portfolio_abbreviations", {}, { optional: true });
+  const portfolioAbbreviation = portfolioAbbreviations
+    ? firstAbbreviation(portfolioAbbreviations)
+    : undefined;
+  if (portfolioAbbreviation) {
+    await runCall("get_portfolio_measurements", {
+      abbreviations: [portfolioAbbreviation],
+      from: previousDay,
+      to: previousDay,
+      resolution: "day"
+    }, { optional: true });
+  } else console.log("get_portfolio_measurements: skipped, no abbreviation returned");
   await runCall("get_ticket_causes", {}, { optional: true });
 } catch (error) {
   console.error(

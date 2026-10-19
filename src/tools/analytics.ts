@@ -71,7 +71,7 @@ export function registerAnalyticsTools(
     {
       title: "Get inverter performance ratio",
       description:
-        'Get the performance ratio (PR, %) per inverter and timestamp. Get systemKey from get_systems and deviceIds from get_devices with deviceType "inverters". Max 10 inverters; max span 60 days (day) or 1 year (month).',
+        'Get the performance ratio (PR) per inverter and timestamp. Get systemKey from get_systems and deviceIds from get_devices with deviceType "inverters". Max 10 inverters; max span 60 days (day) or 1 year (month).',
       inputSchema: {
         systemKey: systemKeySchema,
         from: dateOnlySchema.describe("Start date in YYYY-MM-DD format (no time)."),
@@ -118,7 +118,7 @@ export function registerAnalyticsTools(
     {
       title: "Get KPI targets",
       description:
-        'Get the 12 monthly target values (January to December, in %) for the performance ratio or the availability of a system. Get systemKey from get_systems. PR targets pair with the calculations ID PR, availability targets with VFG. Read the actual values with get_measurements and source "calculations".',
+        'Get the 12 monthly target values (January to December) for the performance ratio or availability of a system. Get systemKey from get_systems. PR targets pair with the calculations ID PR, availability targets with VFG. Read actual values with get_measurements and source "calculations".',
       inputSchema: {
         systemKey: systemKeySchema,
         kind: z.enum(["pr", "availability"]).describe("Which target to read: pr or availability.")
@@ -192,7 +192,7 @@ export function registerAnalyticsTools(
     {
       title: "Get yield projection",
       description:
-        "Get the long-term projected specific energy yield (kWh/kWp) per month of a system, either the standard forecast or the alternative yield; it is not the short-term power forecast of get_forecast. Get systemKey from get_systems. The resolution is fixed to month, so use whole months for from and to.",
+        "Get the long-term projected specific energy yield per month of a system, either the standard forecast or the alternative yield; it is not the short-term power forecast of get_forecast. Get systemKey from get_systems. The resolution is fixed to month, so use whole months for from and to.",
       inputSchema: {
         systemKey: systemKeySchema,
         kind: z

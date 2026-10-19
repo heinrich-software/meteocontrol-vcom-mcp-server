@@ -44,7 +44,7 @@ Every tool has a title and MCP annotations. Clients can use them to decide when 
 | `get_measurements` | Get measurements | true | - | - | true |
 | `get_bulk_measurements` | Get bulk measurements | true | - | - | true |
 | `get_satellite_irradiance` | Get satellite irradiance | true | - | - | true |
-| `get_forecast` | Get yield forecast | true | - | - | true |
+| `get_forecast` | Get power forecast | true | - | - | true |
 | `get_tickets` | List tickets | true | - | - | true |
 | `get_devices` | List devices | true | - | - | true |
 | `get_device_abbreviations` | List device abbreviations | true | - | - | true |
@@ -293,7 +293,7 @@ Get the power forecast of a system.
 - **Rules**:
   - Give both `from` and `to`, or neither. Otherwise: `Provide both from and to, or neither.`
   - Without `from` and `to`, VCOM returns the forecast from now to now plus 48 hours.
-  - With `from` and `to`, the range is at most 1 month, and `to` is at most 96 hours after the current time. Errors: `Invalid range: the maximum span for forecasts is 1 month.` and `Forecasts are limited to 96 hours into the future.`
+  - With `from` and `to`, the range is at most 1 month, and `to` is at most 96 hours after the current time. Errors: `Invalid range: the maximum span for forecasts is 1 month. Split the range.` and `Forecasts are limited to 96 hours into the future. Use get_current_time to choose a valid end time.`
 - **Endpoint**: `GET /systems/{systemKey}/forecasts/forecast`
 - **Notes**: The deprecated VCOM parameter `hours_into_future` is not offered. The response is JSON. The time zone is the VCOM default (the system time zone). For the long-term monthly yield use `get_yield_projection`.
 
@@ -313,7 +313,7 @@ Get the simulated yield (expected, min and max per timestamp) of a system, for c
 
 ### `get_inverter_pr`
 
-Get the performance ratio (PR, %) per inverter and timestamp.
+Get the performance ratio (PR) per inverter and timestamp.
 
 - **Arguments**:
   - `systemKey` (string, required).
@@ -325,7 +325,7 @@ Get the performance ratio (PR, %) per inverter and timestamp.
 
 ### `get_kpi_targets`
 
-Get the 12 monthly target values (January to December, in %) for the performance ratio or the availability of a system.
+Get the 12 monthly target values (January to December) for the performance ratio or the availability of a system.
 
 - **Arguments**: `systemKey` (string, required), `kind` (string, required): `pr` or `availability`.
 - **Notes**: PR targets pair with the calculations ID `PR`, availability targets with `VFG`. Read the actual values with `get_measurements` and `source` `calculations`.
@@ -346,7 +346,7 @@ Get the CO2 savings (kg) or the tree equivalents of a system per timestamp. Valu
 
 ### `get_yield_projection`
 
-Get the long-term projected specific energy yield (kWh/kWp) per month of a system. It is not the short-term power forecast of `get_forecast`.
+Get the long-term projected specific energy yield per month of a system. It is not the short-term power forecast of `get_forecast`.
 
 - **Arguments**:
   - `systemKey` (string, required).
@@ -510,8 +510,8 @@ A prompt returns one user message with a numbered list of tool calls. The text u
 
 | Prompt | Arguments | Steps |
 |--------|-----------|-------|
-| `system_health_check` | `systemKey` (string, ID rule) | `get_last_data_input`; open alarms with `get_alarms`; open tickets with `get_tickets`; `get_current_time`; today's energy with `get_measurements`; `get_simulation` for the same day. Ends with a status (ok, warning or critical), the main findings and the next action. |
-| `monthly_performance_report` | `systemKey` (string, ID rule), `month` (`YYYY-MM`, for example `2026-03`) | Daily energy with `get_measurements`; `PR` and `VFG` with `source` `calculations`; `get_kpi_targets` for `pr` and `availability`; gap in percentage points; tickets created in the month with `get_tickets`. |
+| `system_health_check` | `systemKey` (string, ID rule) | `get_last_data_input`; open alarms with `get_alarms`; open tickets with `get_tickets`; `get_current_time`; previous full day's energy with `get_measurements`; `get_technical_data` for nominal power; `get_simulation` for the same day. Ends with a status (ok, warning or critical), findings and next action. |
+| `monthly_performance_report` | `systemKey` (string, ID rule), `month` (`YYYY-MM`, for example `2026-03`) | Daily energy with `get_measurements`; nominal power with `get_technical_data`; `PR` and `VFG` with `source` `calculations`; `get_kpi_targets` for `pr` and `availability`; tickets created in the month with `get_tickets`. |
 | `investigate_ticket` | `ticketId` (string, digits only) | `get_ticket` with all parts; `get_alarms` for the ticket; `get_devices` for inverters; `get_device_abbreviations`; `get_device_measurements` around the outage; comparison with an unaffected inverter. |
 
 An invalid argument, for example `month` `2026-13`, is rejected by the MCP layer before the prompt text is built.
@@ -550,7 +550,7 @@ The wait before a retry is `1000 ms * 2^(attempt-1)` with plus or minus 25% jitt
 
 ## Cancellation
 
-When the MCP client cancels a request, the server stops at once. It abandons the wait for the throttle, for a minute-window reset and for a retry backoff, and it aborts the running HTTP request. The tool returns `Error in <tool>: Request cancelled in <tool>.` A cancelled call is not retried. For `get_measurements` and `get_ticket`, which make several API calls, the remaining calls are not sent.
+When the MCP client cancels a request, the server stops local waits for the throttle, minute-window reset and retry backoff. GET requests also pass the signal to Axios and can be aborted in flight. POST and PATCH pass the signal only to local waits; once sent, a write can complete even if its caller has cancelled. The tool handler maps a local abort to an error result, but MCP cancellation does not guarantee that the client receives that result. A cancelled call is not retried. Remaining calls in a multi-request operation are not sent after cancellation.
 
 A cache load is shared by all callers of the same entry. If one caller cancels, that caller stops waiting and the load continues for the others.
 

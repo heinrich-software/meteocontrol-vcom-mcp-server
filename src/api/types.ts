@@ -19,7 +19,7 @@ export interface VcomClientConfig {
   clientId?: string;
   /** OAuth client secret (default: the public secret documented by meteocontrol) */
   clientSecret?: string;
-  /** Cache system metadata in memory (default: true) */
+  /** Cache static metadata in memory (default: true) */
   cache?: boolean;
 }
 
@@ -35,7 +35,7 @@ export interface MeasurementPoint {
 }
 
 export interface RequestOptions {
-  /** Aborts waiting and the HTTP request when the caller cancels. */
+  /** Aborts local waits and GET requests when the caller cancels. */
   signal?: AbortSignal;
   /** Cache the response in memory for this many milliseconds (GET only). */
   cacheTtlMs?: number;

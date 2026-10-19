@@ -405,11 +405,11 @@ describe("analytics tools", () => {
       expect(getYieldProjection).not.toHaveBeenCalled();
     });
 
-    it("describes monthly kWh/kWp values and the fixed resolution", async () => {
+    it("describes monthly specific energy yield and the fixed resolution", async () => {
       const client = await setup({});
       const { tools } = await client.listTools();
       const description = tools.find((t) => t.name === "get_yield_projection")?.description;
-      expect(description).toContain("kWh/kWp");
+      expect(description).toContain("specific energy yield");
       expect(description).toContain("month");
     });
   });

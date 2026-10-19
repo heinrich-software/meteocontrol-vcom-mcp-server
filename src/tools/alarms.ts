@@ -9,6 +9,14 @@ import type { ToolContext } from "./shared";
 const MAX_FILTER_VALUES = 20;
 
 const typeFilterSchema = z.array(z.string().min(1).max(50)).min(1).max(MAX_FILTER_VALUES);
+const uniqueFilter = <T extends string>(schema: z.ZodType<T>, max: number) =>
+  z
+    .array(schema)
+    .min(1)
+    .max(max)
+    .refine((values) => new Set(values).size === values.length, {
+      message: "Filter values must be unique."
+    });
 
 const datetimeFilter = (key: string) =>
   datetimeSchema
@@ -35,14 +43,10 @@ export function registerAlarmTools(
           .max(MAX_FILTER_VALUES)
           .optional()
           .describe("1-20 system keys from get_systems."),
-        status: z
-          .array(z.enum(["open", "closed"]))
-          .min(1)
+        status: uniqueFilter(z.enum(["open", "closed"]), 2)
           .optional()
           .describe("Alarm status. Defaults to open if omitted; pass both to include closed."),
-        severity: z
-          .array(z.enum(["normal", "high", "critical"]))
-          .min(1)
+        severity: uniqueFilter(z.enum(["normal", "high", "critical"]), 3)
           .optional()
           .describe("Alarm severity: normal, high or critical. Pass several to match any."),
         alarmType: typeFilterSchema

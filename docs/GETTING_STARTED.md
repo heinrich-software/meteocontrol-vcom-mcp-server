@@ -279,7 +279,7 @@ Other limits:
 - `get_forecast` with `from` and `to`: at most 1 month, and future values at most 96 hours from now.
 - `get_inverter_pr`: 60 days with `day`, 1 year with `month`.
 
-The `minute` resolution works only on blue'Log XM/XC with firmware 2.0 or higher.
+The `minute` resolution works only on blue'Log XM/XC with firmware 2.0 or higher. The satellite irradiance tool does not offer `minute` resolution.
 
 A date without a time, such as `2026-02-01`, counts as 00:00:00 UTC of that day in these checks. This applies to the tools above and to `get_virtual_meter_readings`. `get_inverter_pr` needs a date without a time. Other parameters need a full datetime such as `2026-02-01T00:00:00Z`: `from` and `to` of `get_forecast`, the date filters of `get_tickets` and `get_alarms`, `createdAt` and `rectifiedAt`. A datetime without a UTC offset also counts as UTC. The server sends your value unchanged to VCOM.
 
@@ -396,8 +396,8 @@ MCP clients can use the tool annotations of these tools to ask for your confirma
 | `Missing required environment variables: ...` | A credential is missing in the `env` object. | Add the named variables. Restart the client. |
 | `Invalid range: <start> must not be after <end>.` | The start date is later than the end date. | Correct the dates or ask again. |
 | `Invalid range: the maximum span for resolution "<resolution>" is <limit>. ...` | The date range is longer than the limit for this resolution. | Shorten the range, use a longer resolution, or ask for several smaller ranges. For bulk and status requests, split the range. See [Date ranges](#date-ranges). |
-| `Invalid range: the maximum span for forecasts is 1 month.` | The forecast range is longer than 1 month. | Use a range of at most 1 month. |
-| `Forecasts are limited to 96 hours into the future.` | The end of the forecast range is more than 96 hours from now. | Use an earlier end time. |
+| `Invalid range: the maximum span for forecasts is 1 month. Split the range.` | The forecast range is longer than 1 month. | Use a range of at most 1 month. |
+| `Forecasts are limited to 96 hours into the future. Use get_current_time to choose a valid end time.` | The end of the forecast range is more than 96 hours from now. | Check the current UTC time with `get_current_time`, then use an earlier end time. |
 | `Provide both from and to, or neither.` | `get_forecast` got only one of `from` and `to`. | Give both, or none for the next 48 hours. |
 | `Provide at least one field to update.` | `update_ticket` got only a `ticketId`. | Name at least one field to change. |
 | `Date must be a valid calendar date in YYYY-MM-DD or ISO 8601 format` | The date does not exist, for example `2025-02-30`. | Use a real date. |
@@ -406,7 +406,7 @@ MCP clients can use the tool annotations of these tools to ask for your confirma
 | `ticketId must contain digits only.` (also `alarmId`, `ticketIds`) | A ticket or alarm ID contains other characters. | Use the numeric ID from `get_tickets` or `get_alarms`. |
 | `Status devices do not support a resolution. Omit resolution.` | A device tool got `deviceType` `statuses` with a `resolution`. | Omit `resolution`. |
 | `Calculations support the resolutions day, month and year. ...` | `get_measurements` with `source` `calculations` and a finer resolution. | Use `day`, `month` or `year`, or set `source` to `basics`. |
-| `Request cancelled in <tool>.` | You or the client cancelled the request. | Ask again if you still need the data. |
+| `Request cancelled in <tool>.` | A local wait stopped after cancellation. A sent write can still complete, and MCP may not deliver this result. | Check the ticket before retrying a cancelled write. |
 | `Response exceeded the size limit in <tool>. Please narrow the date range or request fewer measurement types.` | The response is larger than 20 MB. | Use a shorter date range or fewer measurement types. |
 | Output ends with `[Truncated: response exceeded 200000 characters. ...]` | The result is longer than 200,000 characters. | Use a shorter date range or fewer measurement types. |
 | `npx` not found, or the server fails to start | Node.js is not installed, is older than version 20, or the client does not find it. | Install Node.js 20 or newer. Run `node --version` in a new terminal. Restart the client. |
