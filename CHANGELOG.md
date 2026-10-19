@@ -28,6 +28,7 @@ First public release.
 - README documented the audit variable as `ENABLE_AUDIT`. The correct name is `ENABLE_AUDIT_LOG`.
 
 ### Changed
+- Added a getting started guide for end users (`docs/GETTING_STARTED.md`).
 - Tools are registered with `registerTool`, with titles and MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`).
 - Startup configuration moved to `loadConfig` (`src/config.ts`). An invalid `LOG_LEVEL` falls back to `info`. An invalid `LOG_LEVEL` or `METEOCONTROL_ENABLE_WRITE_TOOLS` value logs one startup warning that names the variable and the fallback.
 - The server version comes from one source (`src/version.ts`) and is checked against `package.json` and `server.json` in tests.
@@ -75,18 +76,3 @@ First public release.
 ### Fixed
 - **API Error Handling**: Improved sanitization of error messages to prevent data leakage.
 - **Type Safety**: Extracted common types into `src/api/types.ts` and improved Zod validation coverage.
-
-## [1.1.0] - 2025-12-15
-
-### Added
-- Audit logging for all tool calls.
-- Support for Virtual Meters endpoints.
-- Basic retry logic for transient API errors.
-
-## [1.0.0] - 2024-11-20
-
-### Added
-- Initial release of the MeteoControl VCOM MCP Server.
-- Support for core system tools (`get_systems`, `get_technical_data`).
-- Support for measurements tools (`get_measurements`).
-- Support for ticket management (`get_tickets`, `create_ticket`).

@@ -8,6 +8,8 @@ A Model Context Protocol (MCP) server for the meteocontrol VCOM API. This server
 
 > This is an independent community project. It is not affiliated with or endorsed by meteocontrol GmbH. "meteocontrol" and "VCOM" are trademarks of their owner.
 
+**New to this?** Read the [Getting Started guide](docs/GETTING_STARTED.md). It explains how to get VCOM API access, install Node.js, connect your MCP client and fix common errors.
+
 ## Features
 
 - **Systems**: List assigned systems and retrieve technical metadata (serial numbers, labels).
@@ -40,7 +42,7 @@ A Model Context Protocol (MCP) server for the meteocontrol VCOM API. This server
 By default the server registers 13 read-only tools. `create_ticket` and `update_ticket` are registered only when `METEOCONTROL_ENABLE_WRITE_TOOLS=true`. See [docs/API.md](docs/API.md) for arguments and annotations.
 
 ### System Information
-- `get_systems`: List all solar systems associated with your API key. Returns `systemKey` for other tools.
+- `get_systems`: List all solar systems that the VCOM user may access. Returns `systemKey` for other tools.
 - `get_system_details`: Get detailed information for a specific system.
 - `get_technical_data`: Retrieve detailed hardware info and serial numbers.
 - `get_last_data_input`: Check when the system last pushed data.
@@ -249,9 +251,9 @@ If you want to run the server locally or contribute:
 ## Usage Guide & Examples
 
 The meteocontrol VCOM API v2 requires three credentials:
-1.  **API Key**: Provided by meteocontrol to partners.
-2.  **Username**: Your VCOM portal username.
-3.  **Password**: Your VCOM portal password.
+1.  **API Key**: Created in VCOM by a user with the "User group administrator" role. You must be a VCOM partner. See [Step 1 of the Getting Started guide](docs/GETTING_STARTED.md#step-1-get-vcom-api-access).
+2.  **Username**: The username of an existing VCOM user. meteocontrol recommends a dedicated user for API access.
+3.  **Password**: The password of that VCOM user.
 
 The server uses these to automatically perform an OAuth2 login flow.
 

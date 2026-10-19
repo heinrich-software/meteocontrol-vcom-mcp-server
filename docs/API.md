@@ -45,7 +45,7 @@ Every tool is registered with a human-readable title and MCP annotations. Client
 Tools for exploring and retrieving information about solar PV systems.
 
 #### `get_systems`
-Retrieves a list of all systems associated with the provided API key.
+Retrieves a list of all systems the configured VCOM user can access.
 - **Arguments**: none.
 - **Returns**: Array of system objects.
 
@@ -165,7 +165,7 @@ Returns the current UTC time. Use this to calculate start and end dates when the
 ## 📂 MCP Resources
 
 ### `vcom://systems`
-The full list of all systems associated with the API key (JSON).
+The full list of all systems the configured VCOM user can access (JSON).
 
 ### `vcom://systems/{systemKey}/technical-data`
 Direct access to the technical specification of a specific system (JSON). Useful for agents to understand system capacity and location quickly. `systemKey` must be 1-100 characters.

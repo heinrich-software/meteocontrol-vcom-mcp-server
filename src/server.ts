@@ -229,7 +229,7 @@ export function createServer(
     "get_systems",
     {
       title: "List systems",
-      description: "Get a list of all systems associated with the API key.",
+      description: "Get a list of all systems the configured VCOM user can access.",
       inputSchema: {},
       annotations: READ_ONLY_ANNOTATIONS
     },
