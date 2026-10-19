@@ -274,14 +274,35 @@ describe("HttpSession", () => {
   });
 
   describe("throttle", () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
     it("enforces minInterval across all callers of one session", async () => {
       instance.get.mockResolvedValue({ data: {} });
       const session = createSession({ minInterval: 100 });
 
-      const start = Date.now();
-      await Promise.all([session.get("/a"), session.get("/b"), session.get("/c")]);
+      const all = Promise.all([session.get("/a"), session.get("/b"), session.get("/c")]);
 
-      expect(Date.now() - start).toBeGreaterThanOrEqual(190);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(instance.get).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(99);
+      expect(instance.get).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(1);
+      expect(instance.get).toHaveBeenCalledTimes(2);
+
+      await jest.advanceTimersByTimeAsync(99);
+      expect(instance.get).toHaveBeenCalledTimes(2);
+
+      await jest.advanceTimersByTimeAsync(1);
+      expect(instance.get).toHaveBeenCalledTimes(3);
+      await all;
     });
   });
 });
