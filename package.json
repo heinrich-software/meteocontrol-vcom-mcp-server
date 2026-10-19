@@ -1,6 +1,6 @@
 {
   "name": "meteocontrol-vcom-mcp-server",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "MCP server for the meteocontrol VCOM Cloud API — query solar/PV system data, measurements, forecasts, and tickets from LLMs",
   "license": "MIT",
   "author": "Eugen Heinrich",

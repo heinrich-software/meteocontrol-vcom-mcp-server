@@ -6,12 +6,12 @@
     "url": "https://github.com/heinrich-software/meteocontrol-vcom-mcp-server",
     "source": "github"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "meteocontrol-vcom-mcp-server",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "transport": { "type": "stdio" },
       "environmentVariables": [
         { "name": "METEOCONTROL_API_KEY", "description": "meteocontrol VCOM API key", "isRequired": true, "isSecret": true },
