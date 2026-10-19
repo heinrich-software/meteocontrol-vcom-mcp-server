@@ -3,6 +3,7 @@ import { z } from "zod";
 import { VcomClient } from "./api/vcomClient";
 import { Logger, getSafeErrorMessage, sanitizeErrorMessage } from "./utils/logger";
 import { jsonResult, capText } from "./toolResult";
+import { VERSION } from "./version";
 import {
   dateSchema,
   hoursIntoFutureSchema,
@@ -46,7 +47,7 @@ export function createServer(
 ): McpServer {
   const server = new McpServer({
     name: "meteocontrol-vcom",
-    version: "1.3.0"
+    version: VERSION
   });
 
   /**
@@ -69,7 +70,7 @@ export function createServer(
         "The server tried to load environment variables from a .env file.",
         "Please ensure this file exists and contains the required credentials.",
         "Alternatively, provide them via the 'env' object in your MCP configuration.",
-        "Re-run 'npm run build' after making changes to the .env file."
+        "Restart the MCP server after changing credentials."
       ].join("\n");
 
       return {

@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { VcomClient } from "./api/vcomClient";
-import { Logger, LogLevel, sanitizeErrorMessage } from "./utils/logger";
+import { Logger, sanitizeErrorMessage } from "./utils/logger";
 import { createServer } from "./server";
+import { loadConfig } from "./config";
+import { VERSION } from "./version";
 import path from "path";
 import dotenv from "dotenv";
 
@@ -12,38 +14,53 @@ import dotenv from "dotenv";
 const envPath = path.resolve(__dirname, "../.env");
 dotenv.config({ path: envPath });
 
-// Initialize logger
+const config = loadConfig(process.env);
+
 const logger = new Logger({
-  level: (process.env.LOG_LEVEL as LogLevel) || "info",
-  enableAudit: process.env.ENABLE_AUDIT_LOG !== "false"
+  level: config.logLevel,
+  enableAudit: config.enableAudit
 });
 
-const apiKey = process.env.METEOCONTROL_API_KEY ?? "dummy-key";
-const username = process.env.METEOCONTROL_USERNAME ?? "dummy-user";
-const password = process.env.METEOCONTROL_PASSWORD ?? "dummy-password";
-
-const vcomClient = new VcomClient(apiKey, { username, password });
-
-// Log missing API key on startup but don't exit
-if (!process.env.METEOCONTROL_API_KEY) {
+if (config.missing.length > 0) {
   logger.warn(
-    "METEOCONTROL_API_KEY is missing. Server will start but tools will report this error.",
+    `Missing required environment variables: ${config.missing.join(", ")}. Server will start but tools will report this error.`,
     "startup",
-    {
-      envPath
-    }
+    { missing: config.missing, envPath }
   );
 }
 
-const server = createServer(vcomClient, logger);
+const vcomClient = new VcomClient(config.apiKey ?? "", {
+  username: config.username ?? "",
+  password: config.password ?? ""
+});
+
+const server = createServer(vcomClient, logger, {
+  enableWriteTools: config.enableWriteTools
+});
+
+async function shutdown(signal: string) {
+  logger.info("Shutting down MeteoControl MCP Server", "main", { signal });
+  try {
+    await server.close();
+  } catch (error) {
+    logger.error("Error during shutdown", "main", {
+      error: sanitizeErrorMessage(error)
+    });
+  }
+  process.exit(0);
+}
+
+process.once("SIGINT", () => void shutdown("SIGINT"));
+process.once("SIGTERM", () => void shutdown("SIGTERM"));
 
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
 
   logger.info("MeteoControl MCP Server started", "main", {
-    version: "1.3.0",
-    transport: "stdio"
+    version: VERSION,
+    transport: "stdio",
+    writeTools: config.enableWriteTools
   });
 }
 

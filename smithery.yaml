@@ -13,6 +13,10 @@ startCommand:
       meteocontrolPassword:
         type: string
         description: "VCOM account password"
+      enableWriteTools:
+        type: boolean
+        default: false
+        description: "Enable ticket write tools (create_ticket, update_ticket)"
   commandFunction: |-
     (config) => ({
       command: "npx",
@@ -20,6 +24,7 @@ startCommand:
       env: {
         METEOCONTROL_API_KEY: config.meteocontrolApiKey,
         METEOCONTROL_USERNAME: config.meteocontrolUsername,
-        METEOCONTROL_PASSWORD: config.meteocontrolPassword
+        METEOCONTROL_PASSWORD: config.meteocontrolPassword,
+        METEOCONTROL_ENABLE_WRITE_TOOLS: String(config.enableWriteTools ?? false)
       }
     })
