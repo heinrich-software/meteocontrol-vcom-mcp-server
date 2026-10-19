@@ -63,6 +63,12 @@ export class VcomClient {
   public getTickets;
   public createTicket;
   public updateTicket;
+  public getTicket;
+  public getTicketComments;
+  public getTicketHistory;
+  public getTicketOutage;
+  public getTicketYieldLosses;
+  public getTicketCauses;
   public getVirtualMeters;
   public getVirtualMeterReadings;
 
@@ -118,6 +124,12 @@ export class VcomClient {
     this.getTickets = this.tickets.getTickets.bind(this.tickets);
     this.createTicket = this.tickets.createTicket.bind(this.tickets);
     this.updateTicket = this.tickets.updateTicket.bind(this.tickets);
+    this.getTicket = this.tickets.getTicket.bind(this.tickets);
+    this.getTicketComments = this.tickets.getTicketComments.bind(this.tickets);
+    this.getTicketHistory = this.tickets.getTicketHistory.bind(this.tickets);
+    this.getTicketOutage = this.tickets.getTicketOutage.bind(this.tickets);
+    this.getTicketYieldLosses = this.tickets.getTicketYieldLosses.bind(this.tickets);
+    this.getTicketCauses = this.tickets.getTicketCauses.bind(this.tickets);
     this.getVirtualMeters = this.tickets.getVirtualMeters.bind(this.tickets);
     this.getVirtualMeterReadings = this.tickets.getVirtualMeterReadings.bind(this.tickets);
   }

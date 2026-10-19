@@ -1,5 +1,6 @@
 import { omitUndefined } from "../utils/omitUndefined";
 import { BaseClient } from "./BaseClient";
+import { CACHE_TTL_MS } from "./cacheTtl";
 import { CallOptions } from "./types";
 
 export interface TicketFilters {
@@ -70,6 +71,44 @@ export class TicketsClient extends BaseClient {
     const response = await this._patch(
       `/tickets/${this.encode(ticketId)}`,
       { ...omitUndefined(fields) },
+      { signal: options.signal }
+    );
+    return response.data;
+  }
+
+  async getTicket(ticketId: string, options: CallOptions = {}) {
+    return this.getTicketPart(ticketId, "", options);
+  }
+
+  async getTicketComments(ticketId: string, options: CallOptions = {}) {
+    return this.getTicketPart(ticketId, "/comments", options);
+  }
+
+  async getTicketHistory(ticketId: string, options: CallOptions = {}) {
+    return this.getTicketPart(ticketId, "/histories", options);
+  }
+
+  async getTicketOutage(ticketId: string, options: CallOptions = {}) {
+    return this.getTicketPart(ticketId, "/outage", options);
+  }
+
+  async getTicketYieldLosses(ticketId: string, options: CallOptions = {}) {
+    return this.getTicketPart(ticketId, "/yield-losses", options);
+  }
+
+  async getTicketCauses(options: CallOptions = {}) {
+    const response = await this._get(
+      "/tickets/causes",
+      {},
+      { cacheTtlMs: CACHE_TTL_MS.ticketCauses, signal: options.signal }
+    );
+    return response.data;
+  }
+
+  private async getTicketPart(ticketId: string, suffix: string, options: CallOptions) {
+    const response = await this._get(
+      `/tickets/${this.encode(ticketId)}${suffix}`,
+      {},
       { signal: options.signal }
     );
     return response.data;

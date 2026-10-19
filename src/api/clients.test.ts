@@ -840,3 +840,44 @@ describe("AlarmsClient", () => {
     expect(result).toEqual({ id: 789 });
   });
 });
+
+describe("TicketsClient details", () => {
+  it.each([
+    ["getTicket", "/tickets/123"],
+    ["getTicketComments", "/tickets/123/comments"],
+    ["getTicketHistory", "/tickets/123/histories"],
+    ["getTicketOutage", "/tickets/123/outage"],
+    ["getTicketYieldLosses", "/tickets/123/yield-losses"]
+  ] as const)("%s requests %s", async (method, path) => {
+    const { get, session } = createSession({ result: method });
+    const { signal } = new AbortController();
+    const client = new TicketsClient(session);
+
+    const result = await client[method]("123", { signal });
+
+    expect(get).toHaveBeenCalledWith(path, {}, { signal });
+    expect(result).toEqual({ result: method });
+  });
+
+  it("getTicket works without call options", async () => {
+    const { get, session } = createSession({ id: "9" });
+
+    await new TicketsClient(session).getTicket("9");
+
+    expect(get).toHaveBeenCalledWith("/tickets/9", {}, {});
+  });
+
+  it("getTicketCauses requests the list with the ticket cause cache TTL", async () => {
+    const { get, session } = createSession(["Unknown"]);
+    const { signal } = new AbortController();
+
+    const result = await new TicketsClient(session).getTicketCauses({ signal });
+
+    expect(get).toHaveBeenCalledWith(
+      "/tickets/causes",
+      {},
+      { cacheTtlMs: CACHE_TTL_MS.ticketCauses, signal }
+    );
+    expect(result).toEqual(["Unknown"]);
+  });
+});

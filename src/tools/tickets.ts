@@ -44,7 +44,9 @@ const writableTicketFields = {
   priority: ticketPrioritySchema.optional(),
   status: ticketWriteStatusSchema.optional(),
   assignee: ticketAssigneeSchema.optional(),
-  cause: ticketCauseSchema.optional(),
+  cause: ticketCauseSchema
+    .optional()
+    .describe("Ticket cause (max 255 characters). Use get_ticket_causes for valid values."),
   includeInReports: ticketIncludeInReportsSchema.optional(),
   fieldService: ticketFieldServiceSchema.optional()
 };

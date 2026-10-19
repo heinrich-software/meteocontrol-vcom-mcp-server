@@ -9,6 +9,7 @@ import { registerDeviceTools } from "./tools/devices";
 import { registerAnalyticsTools } from "./tools/analytics";
 import { registerAlarmTools } from "./tools/alarms";
 import { registerPortfolioTools } from "./tools/portfolio";
+import { registerTicketDetailTools } from "./tools/ticketDetails";
 import { registerTicketTools } from "./tools/tickets";
 import { registerUtilityTools } from "./tools/utility";
 import { registerResources } from "./tools/resources";
@@ -42,6 +43,7 @@ export function createServer(
   registerPortfolioTools(server, ctx, options);
   registerAlarmTools(server, ctx, options);
   registerTicketTools(server, ctx, options);
+  registerTicketDetailTools(server, ctx, options);
   registerUtilityTools(server, ctx, options);
   registerResources(server, ctx);
 
