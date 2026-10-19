@@ -26,8 +26,6 @@ describe("VcomClient", () => {
       return error && typeof error === "object" && "isAxiosError" in error;
     });
     client = new VcomClient(apiKey, { username: "test-user", password: "test-password" });
-    // Reset lastRequestTime to allow immediate requests in tests
-    (client as unknown as { lastRequestTime: number }).lastRequestTime = 0;
   });
 
   afterEach(() => {
@@ -55,6 +53,12 @@ describe("VcomClient", () => {
   });
 
   describe("Configuration", () => {
+    it("VcomClient creates exactly one axios instance", () => {
+      mockedAxios.create.mockClear();
+      new VcomClient(apiKey, { username: "test-user", password: "test-password" });
+      expect(mockedAxios.create).toHaveBeenCalledTimes(1);
+    });
+
     it("should use default config when not provided", () => {
       const _defaultClient = new VcomClient(apiKey, {
         username: "test-user",
@@ -96,10 +100,10 @@ describe("VcomClient", () => {
       const clientWithRetry = new VcomClient(apiKey, {
         maxRetries: 3,
         retryBaseDelay: 10,
+        minInterval: 0,
         username: "test-user",
         password: "test-password"
       });
-      (clientWithRetry as unknown as { lastRequestTime: number }).lastRequestTime = 0;
 
       const result = await clientWithRetry.getSystems();
 
@@ -120,10 +124,10 @@ describe("VcomClient", () => {
       const clientWithRetry = new VcomClient(apiKey, {
         maxRetries: 3,
         retryBaseDelay: 10,
+        minInterval: 0,
         username: "test-user",
         password: "test-password"
       });
-      (clientWithRetry as unknown as { lastRequestTime: number }).lastRequestTime = 0;
 
       const result = await clientWithRetry.getSystems();
 
@@ -141,10 +145,10 @@ describe("VcomClient", () => {
 
       const clientWithRetry = new VcomClient(apiKey, {
         maxRetries: 3,
+        minInterval: 0,
         username: "test-user",
         password: "test-password"
       });
-      (clientWithRetry as unknown as { lastRequestTime: number }).lastRequestTime = 0;
 
       await expect(clientWithRetry.getSystems()).rejects.toEqual(error400);
       expect(mockClientInstance.get).toHaveBeenCalledTimes(1);
@@ -161,10 +165,10 @@ describe("VcomClient", () => {
       const clientWithRetry = new VcomClient(apiKey, {
         maxRetries: 2,
         retryBaseDelay: 10,
+        minInterval: 0,
         username: "test-user",
         password: "test-password"
       });
-      (clientWithRetry as unknown as { lastRequestTime: number }).lastRequestTime = 0;
 
       await expect(clientWithRetry.getSystems()).rejects.toEqual(error500);
       expect(mockClientInstance.get).toHaveBeenCalledTimes(2);
@@ -183,10 +187,10 @@ describe("VcomClient", () => {
       const clientWithRetry = new VcomClient(apiKey, {
         maxRetries: 3,
         retryBaseDelay: 10,
+        minInterval: 0,
         username: "test-user",
         password: "test-password"
       });
-      (clientWithRetry as unknown as { lastRequestTime: number }).lastRequestTime = 0;
 
       const result = await clientWithRetry.getSystems();
 

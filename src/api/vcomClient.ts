@@ -1,3 +1,4 @@
+import { HttpSession } from "./HttpSession";
 import { SystemsClient } from "./SystemsClient";
 import { MeasurementsClient } from "./MeasurementsClient";
 import { TicketsClient } from "./TicketsClient";
@@ -48,9 +49,10 @@ export class VcomClient {
   public getVirtualMeterReadings;
 
   constructor(apiKey: string, config: VcomClientConfig = {}) {
-    this.systems = new SystemsClient(apiKey, config);
-    this.measurements = new MeasurementsClient(apiKey, config);
-    this.tickets = new TicketsClient(apiKey, config);
+    const session = new HttpSession(apiKey, config);
+    this.systems = new SystemsClient(session);
+    this.measurements = new MeasurementsClient(session);
+    this.tickets = new TicketsClient(session);
 
     // Systems
     this.getSystems = this.systems.getSystems.bind(this.systems);

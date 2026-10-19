@@ -23,7 +23,7 @@ export class MeasurementsClient extends BaseClient {
     endDate: string;
     measurementType: string[];
   }) {
-    // Parallelize requests using the optimized wait queue in BaseClient
+    // Parallelize requests using the optimized wait queue in HttpSession
     const requests = params.measurementType.map(async (type) => {
       const response = await this._get<MeasurementResponse>(
         `/systems/abbreviations/${this.encode(type)}/measurements`,
