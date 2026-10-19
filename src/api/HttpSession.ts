@@ -3,6 +3,14 @@ import { VcomClientConfig } from "./types";
 
 export const BASE_URL = "https://api.meteocontrol.de/v2";
 
+/**
+ * Public OAuth client documented by meteocontrol. It identifies the API client
+ * and is not a user secret.
+ * See https://meteocontrol.github.io/vcom-api/ (Login).
+ */
+export const DEFAULT_OAUTH_CLIENT_ID = "vcom-api";
+export const DEFAULT_OAUTH_CLIENT_SECRET = "AYB=~9_f-BvNoLt8+x=3maCq)>/?@Nom";
+
 export const DEFAULT_CONFIG: Required<VcomClientConfig> = {
   timeout: 30000,
   maxRetries: 3,
@@ -11,7 +19,9 @@ export const DEFAULT_CONFIG: Required<VcomClientConfig> = {
   minInterval: 1000,
   maxResponseBytes: 20_000_000,
   username: "",
-  password: ""
+  password: "",
+  clientId: DEFAULT_OAUTH_CLIENT_ID,
+  clientSecret: DEFAULT_OAUTH_CLIENT_SECRET
 };
 
 type RetryableRequestConfig = InternalAxiosRequestConfig & { _retry?: boolean };
@@ -19,6 +29,9 @@ type HttpMethod = "GET" | "POST" | "PATCH";
 
 const MAX_BACKOFF_MS = 30000;
 const BEARER_PREFIX = "Bearer ";
+const TOKEN_EXPIRY_MARGIN_MS = 60_000;
+const LOGIN_FAILURE_COOLDOWN_MS = 60_000;
+const INVALID_CREDENTIALS_MESSAGE = "Invalid MeteoControl username or password.";
 
 /**
  * True if axios aborted because the response exceeded `maxContentLength`.
@@ -35,6 +48,17 @@ export function isResponseTooLarge(error: unknown): boolean {
   return code === "ERR_BAD_RESPONSE" && !response;
 }
 
+function isPositiveNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+/** True if the OAuth endpoint rejected the grant itself (400 or 401). */
+function isAuthRejection(error: unknown): boolean {
+  if (!axios.isAxiosError(error)) return false;
+  const status = error.response?.status;
+  return status === 400 || status === 401;
+}
+
 /**
  * Shared HTTP session for all VCOM sub-clients.
  * Owns the axios instance, the access token, the global throttle and the retry policy.
@@ -44,6 +68,9 @@ export class HttpSession {
   private readonly config: Required<VcomClientConfig>;
   private readonly apiKey: string;
   private accessToken: string | null = null;
+  private refreshToken: string | null = null;
+  private expiresAt: number | null = null;
+  private invalidCredentialsAt: number | null = null;
   private loginPromise: Promise<void> | null = null;
   private lastRequestTime: number = 0;
 
@@ -120,49 +147,96 @@ export class HttpSession {
   }
 
   private async ensureAuthenticated(): Promise<void> {
-    if (this.accessToken) return;
+    if (this.hasUsableToken()) return;
 
-    this.loginPromise ??= this.login().finally(() => {
+    this.loginPromise ??= this.acquireToken().finally(() => {
       this.loginPromise = null;
     });
     await this.loginPromise;
+  }
+
+  private hasUsableToken(): boolean {
+    if (!this.accessToken) return false;
+    return this.expiresAt === null || Date.now() < this.expiresAt - TOKEN_EXPIRY_MARGIN_MS;
+  }
+
+  private async acquireToken(): Promise<void> {
+    if (this.refreshToken && (await this.tryRefresh())) return;
+    await this.login();
+  }
+
+  /** Returns false if the server rejected the refresh token, so the caller can fall back. */
+  private async tryRefresh(): Promise<boolean> {
+    try {
+      await this.requestToken({
+        grant_type: "refresh_token",
+        refresh_token: this.refreshToken ?? ""
+      });
+      return true;
+    } catch (error) {
+      if (!isAuthRejection(error)) throw error;
+      this.refreshToken = null;
+      return false;
+    }
   }
 
   private async login(): Promise<void> {
     if (!this.config.username || !this.config.password) {
       throw new Error("METEOCONTROL_USERNAME or METEOCONTROL_PASSWORD is not configured.");
     }
+    if (this.isInLoginCooldown()) {
+      throw new Error(INVALID_CREDENTIALS_MESSAGE);
+    }
 
     try {
-      const response = await axios.post(
-        `${BASE_URL}/login`,
-        new URLSearchParams({
-          grant_type: "password",
-          username: this.config.username,
-          password: this.config.password
-        }),
-        {
-          timeout: this.config.timeout,
-          headers: {
-            "X-API-KEY": this.apiKey,
-            "Content-Type": "application/x-www-form-urlencoded"
-          }
-        }
-      );
-
-      const token: unknown = response.data?.access_token;
-      if (typeof token !== "string" || token === "") {
-        throw new Error(
-          "Login succeeded but no access token was returned by the MeteoControl API."
-        );
-      }
-      this.accessToken = token;
+      await this.requestToken({
+        grant_type: "password",
+        username: this.config.username,
+        password: this.config.password
+      });
+      this.invalidCredentialsAt = null;
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.status === 401) {
-        throw new Error("Invalid MeteoControl username or password.");
+        this.invalidCredentialsAt = Date.now();
+        throw new Error(INVALID_CREDENTIALS_MESSAGE);
       }
       throw error;
     }
+  }
+
+  private isInLoginCooldown(): boolean {
+    return (
+      this.invalidCredentialsAt !== null &&
+      Date.now() - this.invalidCredentialsAt < LOGIN_FAILURE_COOLDOWN_MS
+    );
+  }
+
+  private async requestToken(grant: Record<string, string>): Promise<void> {
+    const response = await axios.post(
+      `${BASE_URL}/login`,
+      new URLSearchParams({
+        ...grant,
+        client_id: this.config.clientId,
+        client_secret: this.config.clientSecret
+      }),
+      {
+        timeout: this.config.timeout,
+        headers: {
+          "X-API-KEY": this.apiKey,
+          "Content-Type": "application/x-www-form-urlencoded"
+        }
+      }
+    );
+
+    const { access_token, refresh_token, expires_in } = response.data ?? {};
+    if (typeof access_token !== "string" || access_token === "") {
+      throw new Error("Login succeeded but no access token was returned by the MeteoControl API.");
+    }
+    this.accessToken = access_token;
+    if (typeof refresh_token === "string" && refresh_token !== "") {
+      this.refreshToken = refresh_token;
+    }
+    this.expiresAt = isPositiveNumber(expires_in) ? Date.now() + expires_in * 1000 : null;
   }
 
   /**

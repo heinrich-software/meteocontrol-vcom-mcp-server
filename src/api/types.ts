@@ -15,6 +15,10 @@ export interface VcomClientConfig {
   username?: string;
   /** MeteoControl VCOM password */
   password?: string;
+  /** OAuth client ID (default: the public meteocontrol client "vcom-api") */
+  clientId?: string;
+  /** OAuth client secret (default: the public secret documented by meteocontrol) */
+  clientSecret?: string;
 }
 
 export interface MeasurementResponse {

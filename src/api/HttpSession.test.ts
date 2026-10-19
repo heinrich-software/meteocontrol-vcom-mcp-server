@@ -255,6 +255,214 @@ describe("HttpSession", () => {
     });
   });
 
+  describe("OAuth login", () => {
+    const OAUTH_SECRET = "AYB=~9_f-BvNoLt8+x=3maCq)>/?@Nom";
+    const loginBody = (call: number): string =>
+      (mockedAxios.post.mock.calls[call][1] as URLSearchParams).toString();
+    const loginParams = (call: number): Record<string, string> =>
+      Object.fromEntries(new URLSearchParams(loginBody(call)));
+    const authenticate = async (): Promise<unknown> =>
+      requestHandler()({ url: "/systems", headers: {} });
+    const loginResponse = (
+      accessToken: string,
+      expiresIn: number | undefined,
+      refreshToken?: string
+    ): { data: Record<string, unknown> } => ({
+      data: { access_token: accessToken, expires_in: expiresIn, refresh_token: refreshToken }
+    });
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("password grant sends client_id and client_secret", async () => {
+      createSession();
+      await authenticate();
+
+      expect(loginParams(0)).toEqual({
+        grant_type: "password",
+        username: "test-user",
+        password: "test-password",
+        client_id: "vcom-api",
+        client_secret: OAUTH_SECRET
+      });
+      expect(loginBody(0)).toContain("grant_type=password");
+      expect(loginBody(0)).toContain("client_id=vcom-api");
+    });
+
+    it("clientId and clientSecret can be overridden", async () => {
+      createSession({ clientId: "x", clientSecret: "y" });
+      await authenticate();
+
+      expect(loginBody(0)).toContain("client_id=x&client_secret=y");
+    });
+
+    it("expired token is refreshed with refresh_token grant", async () => {
+      mockedAxios.post
+        .mockResolvedValueOnce(loginResponse("token-1", 120, "refresh-1"))
+        .mockResolvedValueOnce(loginResponse("token-2", 120, "refresh-2"));
+      createSession();
+      await authenticate();
+
+      await jest.advanceTimersByTimeAsync(59_000);
+      await authenticate();
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(2_000);
+      const config = (await authenticate()) as { headers: { Authorization: string } };
+
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+      expect(loginParams(1)).toEqual({
+        grant_type: "refresh_token",
+        refresh_token: "refresh-1",
+        client_id: "vcom-api",
+        client_secret: OAUTH_SECRET
+      });
+      expect(config.headers.Authorization).toBe("Bearer token-2");
+    });
+
+    it("the new refresh token replaces the old one", async () => {
+      mockedAxios.post
+        .mockResolvedValueOnce(loginResponse("token-1", 120, "refresh-1"))
+        .mockResolvedValueOnce(loginResponse("token-2", 120, "refresh-2"))
+        .mockResolvedValueOnce(loginResponse("token-3", 120, "refresh-3"));
+      createSession();
+      await authenticate();
+      await jest.advanceTimersByTimeAsync(61_000);
+      await authenticate();
+      await jest.advanceTimersByTimeAsync(61_000);
+      await authenticate();
+
+      expect(loginParams(2).refresh_token).toBe("refresh-2");
+    });
+
+    it("refresh failure falls back to password grant", async () => {
+      mockedAxios.post
+        .mockResolvedValueOnce(loginResponse("token-1", 120, "refresh-1"))
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 400 } })
+        .mockResolvedValueOnce(loginResponse("token-2", 120, "refresh-2"));
+      createSession();
+      await authenticate();
+      await jest.advanceTimersByTimeAsync(61_000);
+
+      const config = (await authenticate()) as { headers: { Authorization: string } };
+
+      expect(mockedAxios.post).toHaveBeenCalledTimes(3);
+      expect(loginParams(1).grant_type).toBe("refresh_token");
+      expect(loginParams(2).grant_type).toBe("password");
+      expect(config.headers.Authorization).toBe("Bearer token-2");
+    });
+
+    it("a failed refresh clears the refresh token", async () => {
+      mockedAxios.post
+        .mockResolvedValueOnce(loginResponse("token-1", 120, "refresh-1"))
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 401 } })
+        .mockResolvedValueOnce(loginResponse("token-2", 120))
+        .mockResolvedValueOnce(loginResponse("token-3", 120));
+      createSession();
+      await authenticate();
+      await jest.advanceTimersByTimeAsync(61_000);
+      await authenticate();
+      await jest.advanceTimersByTimeAsync(61_000);
+      await authenticate();
+
+      expect(loginParams(3).grant_type).toBe("password");
+    });
+
+    it("refresh failing with a server error keeps the refresh token and surfaces the error", async () => {
+      const serverError = { isAxiosError: true, response: { status: 503 } };
+      mockedAxios.post
+        .mockResolvedValueOnce(loginResponse("token-1", 120, "refresh-1"))
+        .mockRejectedValueOnce(serverError)
+        .mockResolvedValueOnce(loginResponse("token-2", 120, "refresh-2"));
+      createSession();
+      await authenticate();
+      await jest.advanceTimersByTimeAsync(61_000);
+
+      await expect(authenticate()).rejects.toEqual(serverError);
+      await authenticate();
+
+      expect(loginParams(2)).toEqual(
+        expect.objectContaining({ grant_type: "refresh_token", refresh_token: "refresh-1" })
+      );
+    });
+
+    it("parallel requests during expiry trigger one refresh", async () => {
+      mockedAxios.post
+        .mockResolvedValueOnce(loginResponse("token-1", 120, "refresh-1"))
+        .mockResolvedValueOnce(loginResponse("token-2", 120, "refresh-2"));
+      createSession();
+      await authenticate();
+      await jest.advanceTimersByTimeAsync(61_000);
+
+      await Promise.all(Array.from({ length: 5 }, () => authenticate()));
+
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+      expect(loginParams(1).grant_type).toBe("refresh_token");
+    });
+
+    it.each([[undefined], [0], [-5], [Number.NaN]])(
+      "token without a positive expires_in (%s) never expires on its own",
+      async (expiresIn) => {
+        mockedAxios.post.mockResolvedValue(loginResponse("token-1", expiresIn, "refresh-1"));
+        createSession();
+        await authenticate();
+
+        await jest.advanceTimersByTimeAsync(10 * 24 * 3600 * 1000);
+        await authenticate();
+
+        expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    it("failed login is not retried within 60 seconds", async () => {
+      mockedAxios.post.mockRejectedValue({ isAxiosError: true, response: { status: 401 } });
+      createSession();
+      const invalid = "Invalid MeteoControl username or password.";
+
+      await expect(authenticate()).rejects.toThrow(invalid);
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(59_000);
+      await expect(authenticate()).rejects.toThrow(invalid);
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(1_000);
+      await expect(authenticate()).rejects.toThrow(invalid);
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ["network error", { isAxiosError: true }],
+      ["server error", { isAxiosError: true, response: { status: 503 } }]
+    ])("%s on login does not start the cooldown", async (_name, error) => {
+      mockedAxios.post.mockRejectedValueOnce(error);
+      createSession();
+
+      await expect(authenticate()).rejects.toEqual(error);
+      await authenticate();
+
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+    });
+
+    it("a successful login ends the cooldown", async () => {
+      mockedAxios.post
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 401 } })
+        .mockResolvedValue(loginResponse("token-1", 120, "refresh-1"));
+      createSession();
+
+      await expect(authenticate()).rejects.toThrow("Invalid MeteoControl");
+      await jest.advanceTimersByTimeAsync(60_000);
+      await authenticate();
+
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe("axios instance", () => {
     it("axios instance has response size limit", () => {
       createSession();
