@@ -1,6 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createServer } from "./server";
+import { createServer, ServerOptions } from "./server";
 import { VcomClient } from "./api/vcomClient";
 import { Logger } from "./utils/logger";
 
@@ -22,9 +22,12 @@ const EXPECTED_TOOLS = [
   "get_current_time"
 ].sort();
 
-async function setup(mockClient: Partial<VcomClient>) {
+const WRITE_TOOLS = ["create_ticket", "update_ticket"];
+const READ_ONLY_TOOLS = EXPECTED_TOOLS.filter((name) => !WRITE_TOOLS.includes(name));
+
+async function setup(mockClient: Partial<VcomClient>, options?: ServerOptions) {
   const logger = new Logger({ level: "error", enableAudit: false });
-  const server = createServer(mockClient as VcomClient, logger);
+  const server = createServer(mockClient as VcomClient, logger, options);
   const client = new Client({ name: "test", version: "0.0.0" });
   const [ct, st] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(st), client.connect(ct)]);
@@ -45,10 +48,61 @@ describe("MCP server", () => {
     consoleErrorSpy.mockRestore();
   });
 
-  test("tools/list returns exactly the 15 expected tools", async () => {
+  test("default tools/list has 13 read-only tools", async () => {
     const client = await setup({});
     const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(READ_ONLY_TOOLS);
+    expect(tools).toHaveLength(13);
+    for (const tool of tools) {
+      expect(tool.annotations?.readOnlyHint).toBe(true);
+      expect(tool.annotations?.openWorldHint).toBe(tool.name !== "get_current_time");
+      expect(tool.annotations?.destructiveHint).toBeUndefined();
+      expect(tool.annotations?.idempotentHint).toBeUndefined();
+      expect(tool.title).toBeTruthy();
+    }
+  });
+
+  test("write tools appear only with enableWriteTools", async () => {
+    const client = await setup({}, { enableWriteTools: true });
+    const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(EXPECTED_TOOLS);
+    expect(tools).toHaveLength(15);
+
+    const byName = new Map(tools.map((t) => [t.name, t]));
+    expect(byName.get("create_ticket")?.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true
+    });
+    expect(byName.get("update_ticket")?.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: true
+    });
+    for (const name of WRITE_TOOLS) {
+      expect(byName.get(name)?.description).toMatch(/^Writes to VCOM: /);
+    }
+  });
+
+  test("create_ticket is unknown without opt-in", async () => {
+    const createTicket = jest.fn();
+    const updateTicket = jest.fn();
+    const client = await setup({ createTicket, updateTicket });
+    const created = await client
+      .callTool({
+        name: "create_ticket",
+        arguments: { systemKey: "ABC123", title: "T", description: "D", priority: "normal" }
+      })
+      .catch((error: unknown) => ({ isError: true, error }));
+    expect(created.isError).toBe(true);
+    const updated = await client
+      .callTool({ name: "update_ticket", arguments: { ticketId: "1", status: "closed" } })
+      .catch((error: unknown) => ({ isError: true, error }));
+    expect(updated.isError).toBe(true);
+    expect(createTicket).not.toHaveBeenCalled();
+    expect(updateTicket).not.toHaveBeenCalled();
   });
 
   test("resources are listed and vcom://systems readable", async () => {
@@ -84,7 +138,7 @@ describe("MCP server", () => {
 
   test("create_ticket happy path", async () => {
     const createTicket = jest.fn().mockResolvedValue({ id: 42 });
-    const client = await setup({ createTicket });
+    const client = await setup({ createTicket }, { enableWriteTools: true });
     const result = await client.callTool({
       name: "create_ticket",
       arguments: { systemKey: "ABC123", title: "T", description: "D", priority: "normal" }
