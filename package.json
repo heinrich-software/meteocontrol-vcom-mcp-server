@@ -81,7 +81,7 @@
     "prettier": "^3.7.4",
     "ts-jest": "^29.1.1",
     "ts-node": "^10.9.2",
-    "typescript": "^5.5.4",
+    "typescript": "^7.0.2",
     "typescript-eslint": "^8.52.0"
   }
 }
