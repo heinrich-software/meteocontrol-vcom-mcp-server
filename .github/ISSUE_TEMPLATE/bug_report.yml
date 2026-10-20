@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: input
     id: version
-    attributes: { label: Package version, placeholder: "1.0.0" }
+    attributes: { label: Package version, placeholder: "1.1.0" }
     validations: { required: true }
   - type: input
     id: node

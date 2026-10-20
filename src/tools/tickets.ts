@@ -44,7 +44,9 @@ const writableTicketFields = {
   priority: ticketPrioritySchema.optional(),
   status: ticketWriteStatusSchema.optional(),
   assignee: ticketAssigneeSchema.optional(),
-  cause: ticketCauseSchema.optional(),
+  cause: ticketCauseSchema
+    .optional()
+    .describe("Ticket cause (max 255 characters). Use get_ticket_causes for valid values."),
   includeInReports: ticketIncludeInReportsSchema.optional(),
   fieldService: ticketFieldServiceSchema.optional()
 };
@@ -56,13 +58,12 @@ export function registerTicketTools(
 ): void {
   const { client, ensureCredentials, withAuditLog, handleApiError, rangeError } = ctx;
 
-  // Tool: get_tickets
   server.registerTool(
     "get_tickets",
     {
       title: "List tickets",
       description:
-        "List VCOM tickets. All filters are optional; arrays match any of the given values. Status accepts custom statuses.",
+        "List VCOM tickets with id, systemKey, designation, status, priority, severity and timestamps. Use get_ticket for assignee, cause, comments and outage. systemKey values come from get_systems; ticket IDs from this list feed get_ticket and get_alarms. All filters are optional; arrays match any given value, and status also accepts custom statuses.",
       inputSchema: {
         systemKey: systemKeySchema.optional(),
         status: z.array(ticketFilterStatusSchema).optional(),
@@ -84,7 +85,7 @@ export function registerTicketTools(
       },
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async (filters) => {
+    async (filters, extra) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
@@ -100,7 +101,7 @@ export function registerTicketTools(
 
       return withAuditLog("get_tickets", { ...filters }, async () => {
         try {
-          const tickets = await client.getTickets(filters);
+          const tickets = await client.getTickets(filters, { signal: extra.signal });
           return jsonResult(tickets);
         } catch (error) {
           return handleApiError(error, "get_tickets", "get_tickets");
@@ -110,13 +111,12 @@ export function registerTicketTools(
   );
 
   if (options.enableWriteTools) {
-    // Tool: create_ticket
     server.registerTool(
       "create_ticket",
       {
         title: "Create ticket",
         description:
-          "Writes to VCOM: create a ticket. createdAt defaults to the current time. Returns the new ticketId.",
+          "Writes to VCOM: create a ticket and return its new ticketId. Get systemKey from get_systems and the cause values from get_ticket_causes. createdAt defaults to the current time.",
         inputSchema: {
           systemKey: systemKeySchema,
           designation: ticketDesignationSchema,
@@ -129,7 +129,7 @@ export function registerTicketTools(
         },
         annotations: WRITE_CREATE_ANNOTATIONS
       },
-      async ({ createdAt, ...fields }) => {
+      async ({ createdAt, ...fields }, extra) => {
         const configError = ensureCredentials();
         if (configError) return configError;
 
@@ -142,7 +142,7 @@ export function registerTicketTools(
           { systemKey: body.systemKey, designation: body.designation.substring(0, 50) },
           async () => {
             try {
-              const result = await client.createTicket(body);
+              const result = await client.createTicket(body, { signal: extra.signal });
               return jsonResult(result);
             } catch (error) {
               return handleApiError(error, "create_ticket", "create_ticket");
@@ -152,13 +152,12 @@ export function registerTicketTools(
       }
     );
 
-    // Tool: update_ticket
     server.registerTool(
       "update_ticket",
       {
         title: "Update ticket",
         description:
-          "Writes to VCOM: update fields of an existing ticket. Only the given fields change.",
+          "Writes to VCOM: update fields of an existing ticket; only the given fields change. Get the ticket ID from get_tickets and the cause values from get_ticket_causes.",
         inputSchema: {
           ticketId: ticketIdSchema.describe(
             "The numeric ID of the ticket to update (digits only)."
@@ -173,7 +172,7 @@ export function registerTicketTools(
         },
         annotations: WRITE_UPDATE_ANNOTATIONS
       },
-      async ({ ticketId, ...rawFields }) => {
+      async ({ ticketId, ...rawFields }, extra) => {
         const configError = ensureCredentials();
         if (configError) return configError;
 
@@ -188,7 +187,7 @@ export function registerTicketTools(
 
         return withAuditLog("update_ticket", { ticketId, fields: fieldNames }, async () => {
           try {
-            await client.updateTicket({ ticketId, ...fields });
+            await client.updateTicket({ ticketId, ...fields }, { signal: extra.signal });
             return jsonResult({ ticketId, updated: true });
           } catch (error) {
             return handleApiError(error, "update_ticket", "update_ticket");

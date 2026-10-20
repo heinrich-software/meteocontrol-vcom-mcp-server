@@ -1,4 +1,5 @@
 import axios, { AxiosError, AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from "axios";
+import { abortableSleep, createAbortError, isAbortError, raceAbort, throwIfAborted } from "./abort";
 import {
   MAX_RATE_LIMIT_WAIT_MS,
   QuotaExhaustedError,
@@ -7,7 +8,7 @@ import {
   parseRateLimit
 } from "./rateLimit";
 import { TtlCache } from "./TtlCache";
-import { VcomClientConfig } from "./types";
+import { ApiResponse, RequestOptions, VcomClientConfig } from "./types";
 
 export { QuotaExhaustedError };
 
@@ -35,12 +36,26 @@ export const DEFAULT_CONFIG: Required<VcomClientConfig> = {
   cache: true
 };
 
-type RetryableRequestConfig = InternalAxiosRequestConfig & { _retry?: boolean };
+type RetryableRequestConfig = InternalAxiosRequestConfig & {
+  _retry?: boolean;
+  _dispatchReady?: boolean;
+  /** Local-only signal. Passing it as Axios `signal` would cancel an already-sent write. */
+  _dispatchSignal?: AbortSignal;
+};
 type HttpMethod = "GET" | "POST" | "PATCH";
 
-export interface GetOptions {
-  /** Cache the response in memory for this many milliseconds. */
-  cacheTtlMs?: number;
+class OAuthRequestError extends Error {
+  readonly originalCause: unknown;
+
+  constructor(cause: unknown) {
+    super("MeteoControl OAuth request failed.");
+    this.name = "OAuthRequestError";
+    this.originalCause = cause;
+  }
+}
+
+function oauthCause(error: unknown): unknown {
+  return error instanceof OAuthRequestError ? error.originalCause : error;
 }
 
 const MAX_BACKOFF_MS = 30000;
@@ -77,7 +92,7 @@ function isPositiveNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
-/** True if the OAuth endpoint rejected the grant itself (400 `invalid_grant` or 401). */
+/** True if the OAuth endpoint rejected the grant itself (HTTP 400 or 401 on the password grant). */
 function isAuthRejection(error: unknown): boolean {
   if (!axios.isAxiosError(error)) return false;
   const status = error.response?.status;
@@ -101,6 +116,9 @@ export class HttpSession {
   private rateLimitedUntil: number = 0;
   private quotaExhaustedUntil: number = 0;
   private quotaResetRaw: string | null = null;
+  private oauthRateLimitedUntil = 0;
+  private oauthQuotaExhaustedUntil = 0;
+  private readonly dispatchedWriteSignals = new WeakSet<AbortSignal>();
   private readonly cache: TtlCache | null;
 
   constructor(apiKey: string, config: VcomClientConfig = {}) {
@@ -113,6 +131,7 @@ export class HttpSession {
       timeout: this.config.timeout,
       maxContentLength: this.config.maxResponseBytes,
       maxBodyLength: this.config.maxResponseBytes,
+      maxRedirects: 0,
       headers: {
         "X-API-KEY": this.apiKey,
         "Content-Type": "application/json",
@@ -120,8 +139,41 @@ export class HttpSession {
       }
     });
 
+    // Guard local write cancellation at the final synchronous transport boundary.
+    // The adapter receives no signal for writes, so an in-flight write can complete.
+    if (this.client.defaults) {
+      const adapter = axios.getAdapter(this.client.defaults.adapter ?? axios.defaults.adapter);
+      this.client.defaults.adapter = (requestConfig) => {
+        const dispatchConfig = requestConfig as RetryableRequestConfig;
+        const transportConfig = { ...dispatchConfig };
+        const method = String(requestConfig.method).toLowerCase();
+        const write = method === "post" || method === "patch";
+        const localSignal =
+          dispatchConfig._dispatchSignal ?? (requestConfig.signal as AbortSignal | undefined);
+        if (write) {
+          try {
+            throwIfAborted(localSignal);
+          } catch (error) {
+            return Promise.reject(error);
+          }
+          if (localSignal) this.dispatchedWriteSignals.add(localSignal);
+        }
+        if (write) transportConfig.signal = undefined;
+        return adapter(transportConfig);
+      };
+    }
+
     this.client.interceptors.request.use(async (requestConfig) => {
-      await this.ensureAuthenticated();
+      const dispatchConfig = requestConfig as RetryableRequestConfig;
+      const dispatchSignal =
+        dispatchConfig._dispatchSignal ?? (requestConfig.signal as AbortSignal | undefined);
+      if (!dispatchConfig._dispatchReady || !this.hasUsableToken()) {
+        await this.ensureAuthenticated();
+        await this.throttle(dispatchSignal);
+      }
+      this.throwIfQuotaBlocked();
+      throwIfAborted(dispatchSignal);
+      if (requestConfig.signal?.aborted) throw createAbortError();
       if (this.accessToken) {
         requestConfig.headers.Authorization = `${BEARER_PREFIX}${this.accessToken}`;
       }
@@ -129,34 +181,83 @@ export class HttpSession {
     });
 
     this.client.interceptors.response.use(
-      (response) => response,
-      (error: AxiosError) => this.handleResponseError(error)
+      (response) => {
+        this.trackDailyQuota(response);
+        this.trackRateLimit(response, false);
+        return response;
+      },
+      (error: AxiosError) => {
+        if (error.response) {
+          const quotaExhausted = this.trackDailyQuota(error.response);
+          const exceeded = error.response.status === 429;
+          this.trackRateLimit(error.response, exceeded);
+          if (quotaExhausted && error.response.status === 401) {
+            return Promise.reject(new QuotaExhaustedError(this.quotaResetRaw));
+          }
+        }
+        return this.handleResponseError(error);
+      }
     );
   }
 
   async get<T = unknown>(
     path: string,
     params: Record<string, unknown> = {},
-    options: GetOptions = {}
-  ): Promise<AxiosResponse<T>> {
-    const load = () => this.executeWithRetry("GET", () => this.client.get<T>(path, { params }));
-    const { cacheTtlMs } = options;
-    if (!this.cache || cacheTtlMs === undefined) return load();
-    return this.cache.getOrLoad(cacheKey(path, params), cacheTtlMs, load);
+    options: RequestOptions = {}
+  ): Promise<ApiResponse<T>> {
+    const { cacheTtlMs, signal } = options;
+    throwIfAborted(signal);
+    const load = (loadSignal?: AbortSignal) =>
+      this.executeWithRetry(
+        "GET",
+        (dispatchReady) =>
+          this.client.get<T>(path, {
+            params,
+            signal: loadSignal,
+            _dispatchReady: dispatchReady
+          } as RetryableRequestConfig),
+        loadSignal
+      );
+    if (!this.cache || cacheTtlMs === undefined) return load(signal);
+    // The shared load must outlive a single caller, so it gets no signal; the caller only stops waiting.
+    return raceAbort(
+      this.cache.getOrLoad(cacheKey(path, params), cacheTtlMs, () => load()),
+      signal
+    );
   }
 
   async post<T = unknown>(
     path: string,
-    data: Record<string, unknown> = {}
-  ): Promise<AxiosResponse<T>> {
-    return this.executeWithRetry("POST", () => this.client.post<T>(path, data));
+    data: Record<string, unknown> = {},
+    options: RequestOptions = {}
+  ): Promise<ApiResponse<T>> {
+    const { signal } = options;
+    return this.executeWithRetry(
+      "POST",
+      (dispatchReady) =>
+        this.client.post<T>(path, data, {
+          _dispatchSignal: signal,
+          _dispatchReady: dispatchReady
+        } as RetryableRequestConfig),
+      signal
+    );
   }
 
   async patch<T = unknown>(
     path: string,
-    data: Record<string, unknown> = {}
-  ): Promise<AxiosResponse<T>> {
-    return this.executeWithRetry("PATCH", () => this.client.patch<T>(path, data));
+    data: Record<string, unknown> = {},
+    options: RequestOptions = {}
+  ): Promise<ApiResponse<T>> {
+    const { signal } = options;
+    return this.executeWithRetry(
+      "PATCH",
+      (dispatchReady) =>
+        this.client.patch<T>(path, data, {
+          _dispatchSignal: signal,
+          _dispatchReady: dispatchReady
+        } as RetryableRequestConfig),
+      signal
+    );
   }
 
   private async handleResponseError(error: AxiosError): Promise<unknown> {
@@ -165,6 +266,9 @@ export class HttpSession {
       return Promise.reject(error);
     }
 
+    const dispatchSignal =
+      originalRequest._dispatchSignal ?? (originalRequest.signal as AbortSignal | undefined);
+    throwIfAborted(dispatchSignal);
     originalRequest._retry = true;
 
     // Clear the token only if it is the one this request failed with.
@@ -177,6 +281,11 @@ export class HttpSession {
     if (!this.accessToken) return Promise.reject(error);
 
     originalRequest.headers.Authorization = `${BEARER_PREFIX}${this.accessToken}`;
+    this.throwIfQuotaBlocked();
+    await this.throttle(dispatchSignal);
+    this.throwIfQuotaBlocked();
+    throwIfAborted(dispatchSignal);
+    originalRequest._dispatchReady = true;
     return this.client(originalRequest);
   }
 
@@ -208,7 +317,7 @@ export class HttpSession {
       });
       return true;
     } catch (error) {
-      if (!isAuthRejection(error)) throw error;
+      if (!isAuthRejection(oauthCause(error))) throw error;
       this.refreshToken = null;
       return false;
     }
@@ -230,7 +339,7 @@ export class HttpSession {
       });
       this.invalidCredentialsAt = null;
     } catch (error) {
-      if (isAuthRejection(error)) {
+      if (isAuthRejection(oauthCause(error))) {
         this.invalidCredentialsAt = Date.now();
         throw new Error(INVALID_CREDENTIALS_MESSAGE);
       }
@@ -246,21 +355,34 @@ export class HttpSession {
   }
 
   private async requestToken(grant: Record<string, string>): Promise<void> {
-    const response = await axios.post(
-      `${BASE_URL}/login`,
-      new URLSearchParams({
-        ...grant,
-        client_id: this.config.clientId,
-        client_secret: this.config.clientSecret
-      }),
-      {
-        timeout: this.config.timeout,
-        headers: {
-          "X-API-KEY": this.apiKey,
-          "Content-Type": "application/x-www-form-urlencoded"
+    this.throwIfOAuthQuotaBlocked();
+    await this.throttleOAuth();
+    let response: AxiosResponse;
+    try {
+      response = await axios.post(
+        `${BASE_URL}/login`,
+        new URLSearchParams({
+          ...grant,
+          client_id: this.config.clientId,
+          client_secret: this.config.clientSecret
+        }),
+        {
+          timeout: this.config.timeout,
+          maxContentLength: this.config.maxResponseBytes,
+          maxBodyLength: this.config.maxResponseBytes,
+          maxRedirects: 0,
+          headers: {
+            "X-API-KEY": this.apiKey,
+            "Content-Type": "application/x-www-form-urlencoded"
+          }
         }
-      }
-    );
+      );
+    } catch (error) {
+      const responseError = error as AxiosError;
+      this.trackOAuthLimits(responseError.response, responseError.response?.status === 429);
+      throw new OAuthRequestError(error);
+    }
+    this.trackOAuthLimits(response, false);
 
     const { access_token, refresh_token, expires_in } = response.data ?? {};
     if (typeof access_token !== "string" || access_token === "") {
@@ -278,10 +400,10 @@ export class HttpSession {
    * Allows parallel calls to be queued accurately and holds every caller
    * back while the server reports an exhausted minute window.
    */
-  private async throttle(): Promise<void> {
+  private async throttle(signal?: AbortSignal): Promise<void> {
     let target = this.reserveSlot();
     for (;;) {
-      await this.sleep(target - Date.now());
+      await abortableSleep(target - Date.now(), signal);
       if (this.rateLimitedUntil <= Date.now()) return;
       // A response received while waiting closed the window: queue again behind the reset.
       target = this.reserveSlot();
@@ -298,8 +420,31 @@ export class HttpSession {
     return target;
   }
 
-  private sleep(ms: number): Promise<void> {
-    return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+  /** Waits for OAuth's independently tracked minute block without blocking API calls. */
+  private async throttleOAuth(): Promise<void> {
+    const target = Math.max(this.oauthRateLimitedUntil, Date.now());
+    await abortableSleep(target - Date.now());
+    this.throwIfOAuthQuotaBlocked();
+  }
+
+  private trackOAuthLimits(response: { headers?: unknown } | undefined, exceeded: boolean): void {
+    if (!response) return;
+    const info = parseRateLimit(response.headers);
+    const minuteUntil = blockedUntil(info, Date.now(), MAX_RATE_LIMIT_WAIT_MS, exceeded);
+    if (minuteUntil !== null)
+      this.oauthRateLimitedUntil = Math.max(this.oauthRateLimitedUntil, minuteUntil);
+    if (info.remainingDay === 0) {
+      this.oauthQuotaExhaustedUntil = Math.max(
+        this.oauthQuotaExhaustedUntil,
+        dailyQuotaBlockedUntil(info, Date.now())
+      );
+    }
+  }
+
+  private throwIfOAuthQuotaBlocked(): void {
+    if (Date.now() < this.oauthQuotaExhaustedUntil) {
+      throw new Error("OAuth token quota exhausted.");
+    }
   }
 
   /** Records the rate limit state of a response. Returns true if it delays the next request. */
@@ -337,8 +482,10 @@ export class HttpSession {
     if (!response) return false;
     const info = parseRateLimit(response.headers);
     if (info.remainingDay !== 0) return false;
-    this.quotaExhaustedUntil = dailyQuotaBlockedUntil(info, Date.now());
-    this.quotaResetRaw = info.resetDayRaw;
+    const until = dailyQuotaBlockedUntil(info, Date.now());
+    // A later response must never shorten a block that is still running.
+    if (until >= this.quotaExhaustedUntil) this.quotaResetRaw = info.resetDayRaw;
+    this.quotaExhaustedUntil = Math.max(this.quotaExhaustedUntil, until);
     return true;
   }
 
@@ -348,31 +495,41 @@ export class HttpSession {
 
   private async executeWithRetry<T>(
     method: HttpMethod,
-    operation: () => Promise<AxiosResponse<T>>
-  ): Promise<AxiosResponse<T>> {
+    operation: (dispatchReady: boolean) => Promise<AxiosResponse<T>>,
+    signal?: AbortSignal
+  ): Promise<ApiResponse<T>> {
     let lastError: AxiosError | undefined;
 
     for (let attempt = 1; attempt <= this.config.maxRetries; attempt++) {
       try {
+        throwIfAborted(signal);
         this.throwIfQuotaBlocked();
-        await this.throttle();
-        // A request queued behind the throttle must not go out once the quota is used up.
+        await this.ensureAuthenticated();
         this.throwIfQuotaBlocked();
-        const response = await operation();
+        await this.throttle(signal);
+        this.throwIfQuotaBlocked();
+        throwIfAborted(signal);
+        const response = await operation(true);
         this.trackDailyQuota(response);
         this.trackRateLimit(response, false);
-        return response;
+        return { status: response.status, data: response.data };
       } catch (error) {
+        // A cancelled request is final: never retry it.
+        if (signal?.aborted && !this.dispatchedWriteSignals.has(signal)) throw createAbortError();
+        if (isAbortError(error)) throw error;
+        if (error instanceof OAuthRequestError) throw error;
         if (axios.isAxiosError(error)) {
           lastError = error;
           const exceeded = error.response?.status === 429;
-          // Daily quota first: the minute window is irrelevant once the day is used up.
+          // Keep policy enforcement at the operation boundary too. The response interceptor
+          // records headers before 401 replay; this also covers adapter-level test doubles.
           const quotaExhausted = this.trackDailyQuota(error.response);
-          if (exceeded && quotaExhausted) throw new QuotaExhaustedError(this.quotaResetRaw);
           const waitsForReset = this.trackRateLimit(error.response, exceeded);
+          // Daily quota first: the minute window is irrelevant once the day is used up.
+          if (exceeded && quotaExhausted) throw new QuotaExhaustedError(this.quotaResetRaw);
           if (this.shouldRetry(method, error, attempt)) {
             // The throttle already holds the retry back until the minute window resets.
-            if (!waitsForReset) await this.sleep(this.calculateBackoffDelay(attempt));
+            if (!waitsForReset) await abortableSleep(this.calculateBackoffDelay(attempt), signal);
             continue;
           }
         }

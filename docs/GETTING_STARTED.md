@@ -14,7 +14,7 @@ This guide shows how to connect an AI assistant to your meteocontrol VCOM data w
 | Node.js 20 or newer | See [Step 2](#step-2-install-nodejs). |
 | An MCP client | Claude Desktop, Claude Code, OpenAI Codex CLI or Google Gemini CLI. |
 
-The server reads data from the VCOM Cloud API. By default it is read-only. Ticket writes (`create_ticket`, `update_ticket`) are off until you turn them on. See [Write tools](#write-tools-optional).
+The server reads data from the VCOM Cloud API: systems, devices, measurements, performance ratio, forecasts, alarms, tickets and portfolio rankings. By default it is read-only. Ticket writes (`create_ticket`, `update_ticket`) are off until you turn them on. See [Write tools](#write-tools-optional).
 
 ## Step 1: Get VCOM API access
 
@@ -172,7 +172,7 @@ Add optional variables to the same `env` object.
 |----------|---------|--------|
 | `METEOCONTROL_ENABLE_WRITE_TOOLS` | `false` | Set to the exact text `true` to register `create_ticket` and `update_ticket`. Any other value keeps them off. |
 | `METEOCONTROL_MIN_INTERVAL_MS` | `2000` | Minimum time between API requests in ms (0 to 60000). Set it for your API plan. See [API quota and speed](#api-quota-and-speed). |
-| `METEOCONTROL_CACHE` | `true` | Set to `false` to turn off the in-memory cache for system metadata. |
+| `METEOCONTROL_CACHE` | `true` | Set to `false` to turn off the in-memory metadata cache. |
 | `METEOCONTROL_CLIENT_ID`, `METEOCONTROL_CLIENT_SECRET` | public meteocontrol client | Override the OAuth client. You normally do not need them. |
 | `LOG_LEVEL` | `info` | One of `debug`, `info`, `warn`, `error`. An invalid value falls back to `info`. |
 | `ENABLE_AUDIT_LOG` | `true` | Set to `false` to turn off audit log lines. |
@@ -184,7 +184,7 @@ An invalid value for `METEOCONTROL_MIN_INTERVAL_MS` or `METEOCONTROL_CACHE` prod
 With `npx -y meteocontrol-vcom-mcp-server`, `npx` fetches the package when the client starts the server. To avoid automatic upgrades, pin the version:
 
 ```json
-"args": ["-y", "meteocontrol-vcom-mcp-server@1.0.0"]
+"args": ["-y", "meteocontrol-vcom-mcp-server@1.1.0"]
 ```
 
 ## Step 4: Check that it works
@@ -217,6 +217,8 @@ Terms:
 - **Measurement abbreviation**: the short code of a measurement type, for example `E_Z_EVU` for energy. `get_abbreviations` lists the codes that exist for one system. Codes differ between systems, so the assistant asks for them per system.
 - **Resolution**: the time step of the data, for example `hour` or `day`. Longer steps allow longer date ranges. See [Date ranges](#date-ranges).
 - **Relative dates**: for "yesterday" or "last 2 days", the assistant calls `get_current_time` first. It then calculates the dates.
+- **Device**: an inverter, sensor, meter, status device, string box, tracker, battery or power plant controller. `get_devices` lists them per type and returns the device IDs.
+- **Performance ratio (PR) and availability**: VCOM calculates them. The assistant reads them with `get_measurements` and `source` `calculations`. The targets come from `get_kpi_targets`.
 
 ### Example prompts
 
@@ -231,38 +233,71 @@ Terms:
 | "Compare the irradiance of system E1234 with satellite irradiance for last week." | `get_satellite_irradiance`, `get_measurements`, `get_abbreviations` |
 | "Which open tickets with high priority exist for system E1234?" | `get_tickets` |
 | "Show the readings of the virtual meters of system E1234 for last month." | `get_virtual_meters`, `get_virtual_meter_readings` |
+| "Show the AC power of the inverters of system E1234 yesterday." | `get_devices` (inverters), `get_device_abbreviations`, `get_device_measurements` |
+| "Is the performance ratio of system E1234 in March above target?" | `get_measurements` with `source` `calculations` (`PR`), `get_kpi_targets` |
+| "Which inverter of system E1234 has the lowest PR this month?" | `get_devices`, `get_inverter_pr` |
+| "Rank all my systems by performance ratio for last month." | `get_portfolio_abbreviations`, `get_portfolio_measurements` |
+| "Which open alarms with critical severity exist across my portfolio?" | `get_alarms` with `status` open and `severity` critical |
+| "Investigate ticket 4711: what happened and how much yield was lost?" | `get_ticket` with comments, outage and yield losses, `get_alarms`, `get_device_measurements` |
+| "How much CO2 did system E1234 save so far?" | `get_environmental_savings` |
+| "Compare the measured energy of system E1234 with the simulation for last week." | `get_measurements`, `get_simulation` |
 
 `get_last_data_input` shows only the time of the last data push. For gaps in a period, the assistant has to read the measurements.
 
+### Prompts
+
+The server offers three prompts. A prompt is a ready-made task with a fixed list of tool calls. You give only the arguments.
+
+| Prompt | Arguments | What it does |
+|--------|-----------|--------------|
+| `system_health_check` | `systemKey` | Checks the last data input, open alarms, open tickets and the previous full day's energy against the simulation. Ends with a status and a next action. |
+| `monthly_performance_report` | `systemKey`, `month` (`YYYY-MM`) | Reports energy, PR and availability against the KPI targets, and lists the tickets of the month. |
+| `investigate_ticket` | `ticketId` | Loads a ticket with all details, finds its alarms and inspects the inverter data around the outage. |
+
+How you start a prompt depends on the client. Many clients list the prompts of a server as prompt templates, in an attachment menu, or as slash commands. You choose the prompt, fill in the arguments and send it. The client then adds the task text to the chat, and the assistant runs the tool calls. If your client does not show prompts, ask the same question in plain words, for example "Run a health check for system E1234".
+
+### Server instructions
+
+When the client connects, the server sends short usage instructions. They tell the assistant where to find IDs, how long a date range may be and how to read PR and availability. You do not have to do anything. Whether the client passes them to the assistant depends on the client.
+
 ### Date ranges
 
-Each data tool limits how long the range between start and end may be. The limit depends on the resolution.
+Each data tool limits how long the range between start and end may be. The limit depends on the resolution. It applies to `get_measurements`, `get_satellite_irradiance`, `get_simulation`, `get_portfolio_measurements` and the device tools.
 
-| Resolution | `get_measurements` | `get_satellite_irradiance` |
-|------------|--------------------|----------------------------|
-| `interval` | 31 days | 31 days |
-| `fifteen-minutes`, `thirty-minutes` | 31 days | not available |
-| `hour` | 31 days | 31 days |
-| `day` | 60 days | 60 days |
-| `month` | 1 year | 1 year |
-| `year` | no limit | no limit |
+| Resolution | Maximum range |
+|------------|---------------|
+| `minute` (device tools only) | 1 day |
+| `interval`, `fifteen-minutes`, `thirty-minutes`, `hour` | 31 days |
+| `day` | 60 days |
+| `month` | 1 year |
+| `year` | no limit |
 
 Other limits:
 
-- `get_bulk_measurements`: at most 24 hours.
+- `get_bulk_measurements`, `get_device_bulk_measurements`: at most 24 hours, for every resolution.
+- Status devices (`deviceType` `statuses`) in the device tools: at most 24 hours, and no resolution.
 - `get_forecast` with `from` and `to`: at most 1 month, and future values at most 96 hours from now.
+- `get_inverter_pr`: 60 days with `day`, 1 year with `month`.
 
-A date without a time, such as `2026-02-01`, counts as 00:00:00 UTC of that day in these checks. This applies to `get_measurements`, `get_bulk_measurements`, `get_satellite_irradiance` and `get_virtual_meter_readings`. Other parameters need a full datetime such as `2026-02-01T00:00:00Z`: `from` and `to` of `get_forecast`, the date filters of `get_tickets`, `createdAt` and `rectifiedAt`. A datetime without a UTC offset also counts as UTC. The server sends your value unchanged to VCOM.
+The `minute` resolution works only on blue'Log XM/XC with firmware 2.0 or higher. The satellite irradiance tool does not offer `minute` resolution.
+
+A date without a time, such as `2026-02-01`, counts as 00:00:00 UTC of that day in these checks. This applies to the tools above and to `get_virtual_meter_readings`. `get_inverter_pr` needs a date without a time. Other parameters need a full datetime such as `2026-02-01T00:00:00Z`: `from` and `to` of `get_forecast`, the date filters of `get_tickets` and `get_alarms`, `createdAt` and `rectifiedAt`. A datetime without a UTC offset also counts as UTC. The server sends your value unchanged to VCOM.
 
 To cover all of January with the `day` resolution, use `from=2026-01-01` and `to=2026-02-01`. That range is 31 days long and fits the 60-day limit. If you use `to=2026-01-31`, the end of the range is the start of 31 January.
 
-If a range is too long, the tool returns an error and the assistant can split the request.
+If a range is too long, the tool returns an error and the assistant can split the request. For bulk and status requests a coarser resolution does not help. The assistant must split the range.
 
 ### Tickets
 
 `get_tickets` returns the VCOM ticket fields: `id`, `systemKey`, `designation`, `description`, `summary`, `createdAt`, `lastChangedAt`, `rectifiedAt`, `status`, `priority`, `fieldService` and `severity`.
 
 You can filter by `systemKey`, `status`, `priority`, `severity`, `assignee`, and by the ranges `createdAt` and `lastChangedAt`. Known statuses are `open`, `closed`, `deleted`, `assigned` and `inProgress`. VCOM can offer customized statuses. The status filter accepts them.
+
+### Alarms and ticket details
+
+`get_alarms` returns open alarms by default. VCOM returns at most the 1000 most recently updated alarms, so filter by system, severity or time. `get_ticket` returns one ticket and, on request, its comments, history, outage and yield losses. `get_ticket_causes` lists the valid values for the `cause` field of the write tools.
+
+Alarm texts and ticket comments are written by people and systems in VCOM. The assistant reads them as data. Be careful with texts from unknown sources.
 
 ### Resources
 
@@ -293,6 +328,8 @@ Set the value in the `env` object of your client configuration, for example `"ME
 ### What costs quota
 
 - Each tool call that reaches VCOM costs at least one API call against your daily quota.
+- Device and portfolio tools can be expensive. A question about "all inverters of all systems" can need one `get_devices` call per system and several measurement calls. Prefer `get_portfolio_measurements` for rankings, `get_device_bulk_measurements` for many devices of one type, and narrow filters for `get_alarms`.
+- `get_ticket` makes one extra call for each part you request (`comments`, `history`, `outage`, `yieldLosses`).
 - `get_measurements` makes one API call per 5 measurement types. 12 types need 3 calls. The calls run one after another. After the first error, the server sends no more calls.
 - The login request has its own, lower limit (10 per minute according to the VCOM documentation). The server reuses the access token and renews it with the refresh token, so it logs in rarely.
 - Failed reads are retried up to 3 attempts in total, with increasing waits. Each retry sends another request. A `POST` request is retried only on 429.
@@ -307,8 +344,13 @@ The server keeps some answers in memory, so repeated questions do not use quota:
 | System details | `get_system_details` | 10 minutes |
 | Technical data | `get_technical_data`, technical-data resource | 1 hour |
 | Measurement abbreviations | `get_abbreviations` | 24 hours |
+| Device lists and details | `get_devices` | 1 hour |
+| Device abbreviations | `get_device_abbreviations` | 24 hours |
+| Portfolio abbreviations | `get_portfolio_abbreviations` | 24 hours |
+| KPI targets | `get_kpi_targets` | 1 hour |
+| Ticket causes | `get_ticket_causes` | 24 hours |
 
-Measurements, forecasts, tickets and the last data input are never cached. The cache lives in the server process. It is empty after a restart. Set `METEOCONTROL_CACHE` to `false` to turn it off.
+Measurements, forecasts, alarms, tickets and the last data input are never cached. The cache lives in the server process. It is empty after a restart. Set `METEOCONTROL_CACHE` to `false` to turn it off.
 
 ### Rate-limit handling
 
@@ -353,15 +395,18 @@ MCP clients can use the tool annotations of these tools to ask for your confirma
 | `Network error: No response received from MeteoControl API in <tool>.` | No connection to the API. | Check your internet connection and any firewall or proxy. |
 | `Missing required environment variables: ...` | A credential is missing in the `env` object. | Add the named variables. Restart the client. |
 | `Invalid range: <start> must not be after <end>.` | The start date is later than the end date. | Correct the dates or ask again. |
-| `Invalid range: the maximum span for resolution "<resolution>" is <limit>.` | The date range is longer than the limit for this resolution. | Shorten the range, use a longer resolution, or ask for several smaller ranges. See [Date ranges](#date-ranges). |
-| `Invalid range: the maximum span for forecasts is 1 month.` | The forecast range is longer than 1 month. | Use a range of at most 1 month. |
-| `Forecasts are limited to 96 hours into the future.` | The end of the forecast range is more than 96 hours from now. | Use an earlier end time. |
+| `Invalid range: the maximum span for resolution "<resolution>" is <limit>. ...` | The date range is longer than the limit for this resolution. | Shorten the range, use a longer resolution, or ask for several smaller ranges. For bulk and status requests, split the range. See [Date ranges](#date-ranges). |
+| `Invalid range: the maximum span for forecasts is 1 month. Split the range.` | The forecast range is longer than 1 month. | Use a range of at most 1 month. |
+| `Forecasts are limited to 96 hours into the future. Use get_current_time to choose a valid end time.` | The end of the forecast range is more than 96 hours from now. | Check the current UTC time with `get_current_time`, then use an earlier end time. |
 | `Provide both from and to, or neither.` | `get_forecast` got only one of `from` and `to`. | Give both, or none for the next 48 hours. |
 | `Provide at least one field to update.` | `update_ticket` got only a `ticketId`. | Name at least one field to change. |
 | `Date must be a valid calendar date in YYYY-MM-DD or ISO 8601 format` | The date does not exist, for example `2025-02-30`. | Use a real date. |
 | `Only letters, digits, '.', '_' and '-' are allowed.` | A `systemKey`, `deviceId` or measurement abbreviation contains other characters, for example a comma or a slash. The value `.` or `..` is also rejected. | Use the exact ID from VCOM. List abbreviations with `get_abbreviations`. |
 | `Must be an ISO 8601 datetime such as 2026-01-01T00:00:00Z.` | A datetime-only parameter got a date without a time. | Add the time, for example `2026-01-01T00:00:00Z`. |
-| `ticketId must contain digits only.` | `update_ticket` got a `ticketId` with other characters. | Use the numeric ticket ID. |
+| `ticketId must contain digits only.` (also `alarmId`, `ticketIds`) | A ticket or alarm ID contains other characters. | Use the numeric ID from `get_tickets` or `get_alarms`. |
+| `Status devices do not support a resolution. Omit resolution.` | A device tool got `deviceType` `statuses` with a `resolution`. | Omit `resolution`. |
+| `Calculations support the resolutions day, month and year. ...` | `get_measurements` with `source` `calculations` and a finer resolution. | Use `day`, `month` or `year`, or set `source` to `basics`. |
+| `Request cancelled in <tool>.` | A local wait stopped after cancellation. A sent write can still complete, and MCP may not deliver this result. | Check the ticket before retrying a cancelled write. |
 | `Response exceeded the size limit in <tool>. Please narrow the date range or request fewer measurement types.` | The response is larger than 20 MB. | Use a shorter date range or fewer measurement types. |
 | Output ends with `[Truncated: response exceeded 200000 characters. ...]` | The result is longer than 200,000 characters. | Use a shorter date range or fewer measurement types. |
 | `npx` not found, or the server fails to start | Node.js is not installed, is older than version 20, or the client does not find it. | Install Node.js 20 or newer. Run `node --version` in a new terminal. Restart the client. |

@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-10-19
+
+### Added
+- Device tools for all 8 device types (`inverters`, `sensors`, `meters`, `statuses`, `stringboxes`, `trackers`, `batteries`, `power-plant-controllers`): `get_devices` (list, or one device with `deviceId`), `get_device_abbreviations`, `get_device_measurements` (up to 10 devices and 5 abbreviations) and `get_device_bulk_measurements` (at most 24 hours). Device measurement tools also accept the `minute` resolution (1 day span, blue'Log XM/XC with firmware 2.0 or higher). System and device bulk tools accept `minute` too, with the same logger/firmware restriction and a maximum 24-hour range. Status devices allow 24 hours and no resolution.
+- Analytics tools: `get_simulation` (expected, min and max yield), `get_inverter_pr` (performance ratio per inverter), `get_kpi_targets` (monthly PR or availability targets), `get_environmental_savings` (CO2 or tree equivalents) and `get_yield_projection` (long-term specific energy yield per month).
+- Portfolio tools: `get_portfolio_abbreviations` and `get_portfolio_measurements` (all systems in one call, grouped by `systemKey`).
+- Alarm tools: `get_alarms` (filters for system, status, severity, type, component, ticket and `createdAt`, `lastChangedAt`, `startedAt` ranges; returns at most the 1000 most recently updated alarms) and `get_alarm`.
+- Ticket tools: `get_ticket` (optional `include` of `comments`, `history`, `outage` and `yieldLosses`) and `get_ticket_causes` (valid values for the `cause` field of the write tools).
+- Server instructions: the server sends usage instructions to the client at initialization (where to find IDs, span limits, how to read PR and availability, quota advice).
+- Prompts: `system_health_check`, `monthly_performance_report` and `investigate_ticket` give a model a ready-made list of tool calls.
+- Request cancellation: when the client cancels a request, waits, retries and HTTP requests stop, and the tool returns `Request cancelled in <tool>.`
+
+### Changed
+- `get_abbreviations` and `get_measurements` take a `source` argument: `basics` (default, measured values) or `calculations` (VCOM-calculated values such as `PR`, `VFG` and `E_N`, only in `day`, `month` or `year` resolution).
+- Tool descriptions and error texts guide the model: the first sentence says what the tool returns, the second says where its inputs come from, and span errors name the fix. A span error for bulk and status requests says "Split the range." because a coarser resolution does not lift their limit.
+- The cache stores only the HTTP status and the response data of a call, not the full HTTP response. It now also holds device lists, device abbreviations, calculation and portfolio abbreviations, ticket causes and KPI targets.
+
+### Fixed
+- A later response can no longer shorten a daily quota block that is still running: the block only grows, up to its limit of 24 hours.
+- The system bulk measurement tool accepts the documented `minute` resolution, limited to one day and supported blue'Log firmware.
+- Expired cache entries are removed on writes, and the cache retains at most 500 entries.
+- The login request now uses the configured response-size limits and does not follow redirects.
+- The request smoke check now covers the expanded read-only calls and fails on unexpected errors from optional features.
+
 ## [1.0.0] - 2026-10-19
 
 Initial public release.
@@ -29,7 +53,7 @@ Initial public release.
 
 ### Reliability
 - One shared HTTP session: one login, one request throttle and one retry policy for all API calls.
-- OAuth token refresh with the refresh token, an expiry margin of 60 seconds, a single login for concurrent requests, and a 60-second cooldown after invalid credentials (HTTP 401 or 400 `invalid_grant` on the password login).
+- OAuth token refresh with the refresh token, an expiry margin of 60 seconds, a single login for concurrent requests, and a 60-second cooldown after invalid credentials (HTTP 400 or 401 on the password grant).
 - Rate-limit handling from the `X-RateLimit-*` headers. A used-up minute window holds back all queued requests until the reset. A 429 waits for the minute reset only when `X-RateLimit-Reset-Minute` is present and in the future, otherwise the backoff applies. Resets are measured against the `Date` header of the response. An exhausted daily quota (a 429, or any response with `X-RateLimit-Remaining-Day: 0`) fails fast with the reset time, and further requests are blocked without a request until the reset (60 seconds if the header is missing, at most 24 hours).
 - Default request interval of 2000 ms, configurable from 0 to 60000 ms.
 - In-memory cache for system metadata: systems and system details for 10 minutes, technical data for 1 hour, abbreviations for 24 hours. Disable it with `METEOCONTROL_CACHE=false`.

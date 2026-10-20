@@ -26,3 +26,8 @@ npm-debug.log*
 
 # Tests
 coverage/
+
+# Local project context
+/.projectatlas/
+/.superpowers/
+/docs/superpowers/

@@ -1,17 +1,17 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
   "name": "io.github.heinrich-software/meteocontrol-vcom-mcp-server",
-  "description": "MCP server for the meteocontrol VCOM Cloud API - solar/PV monitoring data, measurements, forecasts and tickets",
+  "description": "MCP server for meteocontrol VCOM Cloud API - solar/PV systems, devices, measurements, analytics, portfolios, alarms, forecasts and tickets",
   "repository": {
     "url": "https://github.com/heinrich-software/meteocontrol-vcom-mcp-server",
     "source": "github"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "meteocontrol-vcom-mcp-server",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "transport": { "type": "stdio" },
       "environmentVariables": [
         { "name": "METEOCONTROL_API_KEY", "description": "meteocontrol VCOM API key", "isRequired": true, "isSecret": true },
@@ -19,7 +19,7 @@
         { "name": "METEOCONTROL_PASSWORD", "description": "VCOM account password", "isRequired": true, "isSecret": true },
         { "name": "METEOCONTROL_ENABLE_WRITE_TOOLS", "description": "Set to \"true\" to enable create_ticket/update_ticket (default: disabled)", "isRequired": false },
         { "name": "METEOCONTROL_MIN_INTERVAL_MS", "description": "Minimum interval between API requests in ms, 0-60000. Recommended: Basic 2000, Professional 700, Premium 250, API 150 000 plan 200 (default: 2000)", "isRequired": false },
-        { "name": "METEOCONTROL_CACHE", "description": "Set to \"false\" to disable the in-memory system metadata cache (default: enabled)", "isRequired": false }
+        { "name": "METEOCONTROL_CACHE", "description": "Set to \"false\" to disable the in-memory metadata cache (default: enabled)", "isRequired": false }
       ]
     }
   ]

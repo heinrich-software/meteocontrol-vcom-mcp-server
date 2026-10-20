@@ -1,18 +1,31 @@
+import { CACHE_TTL_MS } from "./api/cacheTtl";
 import {
   BULK_MAX_SPAN,
   MAX_SPAN,
+  STATUS_MAX_SPAN,
   abbreviationSchema,
+  abbreviationsPerCallSchema,
   bulkResolutionSchema,
+  calculationResolutionSchema,
+  dateOnlySchema,
   dateSchema,
   datetimeSchema,
+  deviceBulkResolutionSchema,
+  deviceIdsSchema,
+  deviceResolutionSchema,
+  deviceTypeSchema,
   forecastCategorySchema,
   forecastResolutionSchema,
   forecastWindowError,
   idSchema,
+  inverterPrResolutionSchema,
   isValidRange,
   measurementResolutionSchema,
+  numericIdSchema,
   pairError,
   satelliteResolutionSchema,
+  savingsResolutionSchema,
+  simulationResolutionSchema,
   spanError,
   systemKeySchema,
   ticketIdSchema
@@ -142,7 +155,8 @@ describe("resolution schemas", () => {
     [measurementResolutionSchema, "fifteen-minutes"],
     [measurementResolutionSchema, "year"],
     [satelliteResolutionSchema, "hour"],
-    [bulkResolutionSchema, "thirty-minutes"]
+    [bulkResolutionSchema, "thirty-minutes"],
+    [bulkResolutionSchema, "minute"]
   ])("accepts %#", (schema, value) => {
     expect(schema.safeParse(value).success).toBe(true);
   });
@@ -166,7 +180,7 @@ describe("spanError", () => {
   test("interval allows 31 days and rejects 31 days plus one second", () => {
     expect(spanError(from, at(31 * DAY), MAX_SPAN.interval, "interval")).toBeNull();
     expect(spanError(from, at(31 * DAY + 1000), MAX_SPAN.interval, "interval")).toBe(
-      'Invalid range: the maximum span for resolution "interval" is 31 days.'
+      'Invalid range: the maximum span for resolution "interval" is 31 days. Split the range or use a coarser resolution.'
     );
   });
 
@@ -220,21 +234,118 @@ describe("forecast validation", () => {
     const from = now - 40 * DAY;
     expect(forecastWindowError(at(from), at(from + 31 * DAY), now)).toBeNull();
     expect(forecastWindowError(at(from), at(from + 31 * DAY + 1000), now)).toBe(
-      "Invalid range: the maximum span for forecasts is 1 month."
+      "Invalid range: the maximum span for forecasts is 1 month. Split the range."
     );
   });
 
   test("future limit allows now + 96 h and rejects one second more", () => {
     expect(forecastWindowError(at(now), at(now + 96 * HOUR), now)).toBeNull();
     expect(forecastWindowError(at(now), at(now + 96 * HOUR + 1000), now)).toBe(
-      "Forecasts are limited to 96 hours into the future."
+      "Forecasts are limited to 96 hours into the future. Choose an end time within 96 hours from now."
     );
   });
 
   test("does nothing without from and to, and defaults now to Date.now()", () => {
     expect(forecastWindowError(undefined, undefined, now)).toBeNull();
     expect(forecastWindowError(at(Date.now()), at(Date.now() + 200 * HOUR))).toBe(
-      "Forecasts are limited to 96 hours into the future."
+      "Forecasts are limited to 96 hours into the future. Choose an end time within 96 hours from now."
     );
+  });
+});
+
+describe("device and analytics schemas", () => {
+  test.each([
+    ["deviceTypeSchema", deviceTypeSchema, "power-plant-controllers", "inverter"],
+    ["deviceResolutionSchema", deviceResolutionSchema, "minute", "week"],
+    ["deviceBulkResolutionSchema", deviceBulkResolutionSchema, "day", "month"],
+    ["calculationResolutionSchema", calculationResolutionSchema, "year", "hour"],
+    ["simulationResolutionSchema", simulationResolutionSchema, "interval", "hour"],
+    ["inverterPrResolutionSchema", inverterPrResolutionSchema, "month", "year"],
+    ["savingsResolutionSchema", savingsResolutionSchema, "month", "interval"]
+  ])("%s accepts and rejects values", (_name, schema, good, bad) => {
+    expect(schema.safeParse(good).success).toBe(true);
+    expect(schema.safeParse(bad).success).toBe(false);
+  });
+
+  test("deviceTypeSchema lists all eight device types", () => {
+    expect(deviceTypeSchema.options).toEqual([
+      "inverters",
+      "sensors",
+      "meters",
+      "statuses",
+      "stringboxes",
+      "trackers",
+      "batteries",
+      "power-plant-controllers"
+    ]);
+  });
+
+  test("split-only limits omit the coarser-resolution hint", () => {
+    const from = "2026-01-01T00:00:00Z";
+    expect(spanError(from, "2026-01-02T00:00:01Z", BULK_MAX_SPAN, "interval")).toBe(
+      'Invalid range: the maximum span for resolution "interval" is 24 hours. Split the range.'
+    );
+  });
+
+  test("canCoarsen false drops the coarser-resolution hint", () => {
+    expect(spanError("2026-01-01", "2028-01-01", MAX_SPAN.month, "month", false)).toBe(
+      'Invalid range: the maximum span for resolution "month" is 1 year. Split the range.'
+    );
+  });
+
+  test("minute span allows 1 day and rejects one second more", () => {
+    const from = "2026-01-01T00:00:00Z";
+    expect(spanError(from, "2026-01-02T00:00:00Z", MAX_SPAN.minute, "minute")).toBeNull();
+    expect(spanError(from, "2026-01-02T00:00:01Z", MAX_SPAN.minute, "minute")).toBe(
+      'Invalid range: the maximum span for resolution "minute" is 1 day. Split the range or use a coarser resolution.'
+    );
+  });
+
+  test("STATUS_MAX_SPAN is 24 hours", () => {
+    expect(STATUS_MAX_SPAN).toEqual({ ms: 86_400_000, label: "24 hours", splitOnly: true });
+  });
+
+  test("dateOnlySchema accepts calendar dates only", () => {
+    expect(dateOnlySchema.safeParse("2026-02-28").success).toBe(true);
+    expect(dateOnlySchema.safeParse("2026-02-30").success).toBe(false);
+    const result = dateOnlySchema.safeParse("2026-02-28T00:00:00Z");
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toBe("Must be a date in YYYY-MM-DD format.");
+  });
+
+  test("numericIdSchema accepts digits and names the field in its error", () => {
+    const schema = numericIdSchema("campaignId");
+    expect(schema.safeParse("123").success).toBe(true);
+    expect(schema.safeParse("1".repeat(20)).success).toBe(true);
+    expect(schema.safeParse("1".repeat(21)).success).toBe(false);
+    expect(schema.safeParse("").success).toBe(false);
+    const result = schema.safeParse("12a");
+    expect(result.error?.issues[0]?.message).toBe("campaignId must contain digits only.");
+  });
+
+  test("deviceIdsSchema allows 1 to 10 IDs", () => {
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `d${i}`);
+    expect(deviceIdsSchema.safeParse(ids(10)).success).toBe(true);
+    expect(deviceIdsSchema.safeParse(ids(11)).success).toBe(false);
+    expect(deviceIdsSchema.safeParse([]).success).toBe(false);
+    expect(deviceIdsSchema.safeParse(["../x"]).success).toBe(false);
+  });
+
+  test("abbreviationsPerCallSchema allows 1 to 5 abbreviations", () => {
+    const abbrs = (n: number) => Array.from({ length: n }, (_, i) => `E_${i}`);
+    expect(abbreviationsPerCallSchema.safeParse(abbrs(5)).success).toBe(true);
+    expect(abbreviationsPerCallSchema.safeParse(abbrs(6)).success).toBe(false);
+    expect(abbreviationsPerCallSchema.safeParse([]).success).toBe(false);
+  });
+
+  test("CACHE_TTL_MS has the new domain entries", () => {
+    expect(CACHE_TTL_MS).toMatchObject({
+      devices: 3_600_000,
+      deviceAbbreviations: 86_400_000,
+      calculationAbbreviations: 86_400_000,
+      portfolioAbbreviations: 86_400_000,
+      ticketCauses: 86_400_000,
+      kpiTargets: 3_600_000
+    });
   });
 });

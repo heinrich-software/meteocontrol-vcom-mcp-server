@@ -7,8 +7,7 @@ import type { ToolContext } from "./shared";
 export function registerResources(server: McpServer, ctx: ToolContext): void {
   const { client, logger, ensureCredentials } = ctx;
 
-  // Resource: vcom://systems
-  server.resource("systems", "vcom://systems", async (uri: { href: string }) => {
+  server.resource("systems", "vcom://systems", async (uri: { href: string }, extra) => {
     const configError = ensureCredentials();
     if (configError) {
       return {
@@ -31,7 +30,7 @@ export function registerResources(server: McpServer, ctx: ToolContext): void {
     const timer = logger.startTimer();
 
     try {
-      const systems = await client.getSystems();
+      const systems = await client.getSystems({ signal: extra.signal });
 
       logger.audit({
         type: "RESOURCE_ACCESS",
@@ -60,11 +59,10 @@ export function registerResources(server: McpServer, ctx: ToolContext): void {
     }
   });
 
-  // Resource: vcom://systems/{systemKey}/technical-data
   server.resource(
     "technical-data",
     new ResourceTemplate("vcom://systems/{systemKey}/technical-data", { list: undefined }),
-    async (uri: URL, variables: Record<string, string | string[]>) => {
+    async (uri: URL, variables: Record<string, string | string[]>, extra) => {
       const configError = ensureCredentials();
       if (configError) {
         return {
@@ -97,7 +95,7 @@ export function registerResources(server: McpServer, ctx: ToolContext): void {
       const timer = logger.startTimer();
 
       try {
-        const data = await client.getTechnicalData(systemKey);
+        const data = await client.getTechnicalData(systemKey, { signal: extra.signal });
 
         logger.audit({
           type: "RESOURCE_ACCESS",

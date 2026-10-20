@@ -25,6 +25,7 @@ describe("VcomClient", () => {
     mockedAxios.isAxiosError.mockImplementation((error): error is AxiosError => {
       return error && typeof error === "object" && "isAxiosError" in error;
     });
+    mockedAxios.post.mockResolvedValue({ data: { access_token: "test-token", expires_in: 3600 } });
     client = new VcomClient(apiKey, { username: "test-user", password: "test-password" });
   });
 
@@ -52,6 +53,8 @@ describe("VcomClient", () => {
       const both = Promise.all([client.getLastDataInput("A"), client.getLastDataInput("A")]);
 
       await jest.advanceTimersByTimeAsync(0);
+      await Promise.resolve();
+      await Promise.resolve();
       expect(mockClientInstance.get).toHaveBeenCalledTimes(1);
 
       // Default minInterval is 2000ms
@@ -216,7 +219,10 @@ describe("VcomClient", () => {
       const mockData = [{ key: "sys1" }];
       mockClientInstance.get.mockResolvedValue({ data: mockData });
       const result = await client.getSystems();
-      expect(mockClientInstance.get).toHaveBeenCalledWith("/systems", { params: {} });
+      expect(mockClientInstance.get.mock.calls[0]).toEqual([
+        "/systems",
+        expect.objectContaining({ params: {}, _dispatchReady: true, signal: undefined })
+      ]);
       expect(result).toEqual(mockData);
     });
 
@@ -224,18 +230,20 @@ describe("VcomClient", () => {
       const mockData = { serials: ["123"] };
       mockClientInstance.get.mockResolvedValue({ data: mockData });
       const result = await client.getTechnicalData("sys1");
-      expect(mockClientInstance.get).toHaveBeenCalledWith("/systems/sys1/technical-data", {
-        params: {}
-      });
+      expect(mockClientInstance.get.mock.calls[0]).toEqual([
+        "/systems/sys1/technical-data",
+        expect.objectContaining({ params: {}, _dispatchReady: true, signal: undefined })
+      ]);
       expect(result).toEqual(mockData);
     });
 
     it("should encode special characters in systemKey", async () => {
       mockClientInstance.get.mockResolvedValue({ data: {} });
       await client.getTechnicalData("sys/1&2");
-      expect(mockClientInstance.get).toHaveBeenCalledWith("/systems/sys%2F1%262/technical-data", {
-        params: {}
-      });
+      expect(mockClientInstance.get.mock.calls[0]).toEqual([
+        "/systems/sys%2F1%262/technical-data",
+        expect.objectContaining({ params: {}, _dispatchReady: true, signal: undefined })
+      ]);
     });
   });
 
@@ -299,9 +307,14 @@ describe("VcomClient", () => {
         from: "2023",
         to: "2024"
       });
-      expect(mockClientInstance.get).toHaveBeenCalledWith("/systems/sys1/bulk/measurements", {
-        params: { from: "2023", to: "2024" }
-      });
+      expect(mockClientInstance.get.mock.calls[0]).toEqual([
+        "/systems/sys1/bulk/measurements",
+        expect.objectContaining({
+          params: expect.objectContaining({ from: "2023", to: "2024" }),
+          _dispatchReady: true,
+          signal: undefined
+        })
+      ]);
       expect(result).toEqual(mockData);
     });
   });
@@ -310,7 +323,14 @@ describe("VcomClient", () => {
     it("getTickets should fetch tickets", async () => {
       mockClientInstance.get.mockResolvedValue({ data: [] });
       await client.getTickets({});
-      expect(mockClientInstance.get).toHaveBeenCalledWith("/tickets", { params: {} });
+      expect(mockClientInstance.get.mock.calls[0]).toEqual([
+        "/tickets",
+        expect.objectContaining({
+          params: expect.objectContaining({ status: undefined }),
+          _dispatchReady: true,
+          signal: undefined
+        })
+      ]);
     });
 
     it("createTicket should post data", async () => {
@@ -320,13 +340,21 @@ describe("VcomClient", () => {
         designation: "Test",
         createdAt: "2026-01-01T00:00:00.000Z"
       });
-      expect(mockClientInstance.post).toHaveBeenCalledWith("/tickets", expect.any(Object));
+      expect(mockClientInstance.post.mock.calls[0]).toEqual([
+        "/tickets",
+        expect.objectContaining({ systemKey: "sys1", designation: "Test" }),
+        expect.objectContaining({ _dispatchReady: true, _dispatchSignal: undefined })
+      ]);
     });
 
     it("updateTicket should patch data", async () => {
       mockClientInstance.patch.mockResolvedValue({ data: { id: "tk1", status: "closed" } });
       await client.updateTicket({ ticketId: "tk1", status: "closed" });
-      expect(mockClientInstance.patch).toHaveBeenCalledWith("/tickets/tk1", { status: "closed" });
+      expect(mockClientInstance.patch.mock.calls[0]).toEqual([
+        "/tickets/tk1",
+        { status: "closed" },
+        expect.objectContaining({ _dispatchReady: true, _dispatchSignal: undefined })
+      ]);
     });
   });
 
@@ -334,20 +362,23 @@ describe("VcomClient", () => {
     it("getVirtualMeters should fetch meters", async () => {
       mockClientInstance.get.mockResolvedValue({ data: [] });
       await client.getVirtualMeters("sys1");
-      expect(mockClientInstance.get).toHaveBeenCalledWith("/systems/sys1/virtual-meters", {
-        params: {}
-      });
+      expect(mockClientInstance.get.mock.calls[0]).toEqual([
+        "/systems/sys1/virtual-meters",
+        expect.objectContaining({ params: {}, _dispatchReady: true, signal: undefined })
+      ]);
     });
 
     it("getVirtualMeterReadings should fetch readings", async () => {
       mockClientInstance.get.mockResolvedValue({ data: [] });
       await client.getVirtualMeterReadings({ systemKey: "sys1", deviceId: "dev1" });
-      expect(mockClientInstance.get).toHaveBeenCalledWith(
+      expect(mockClientInstance.get.mock.calls[0]).toEqual([
         "/systems/sys1/virtual-meters/dev1/readings",
-        {
-          params: { from: undefined, to: undefined, type: undefined }
-        }
-      );
+        expect.objectContaining({
+          params: { from: undefined, to: undefined, type: undefined },
+          _dispatchReady: true,
+          signal: undefined
+        })
+      ]);
     });
   });
 

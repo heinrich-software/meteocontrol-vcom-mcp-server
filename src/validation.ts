@@ -34,7 +34,6 @@ function isCalendarValid(value: string): boolean {
   return !Number.isNaN(Date.parse(normalizeDate(value)));
 }
 
-// Accepts YYYY-MM-DD or ISO 8601, with calendar validation
 export const dateSchema = z.string().refine(isCalendarValid, {
   message: "Date must be a valid calendar date in YYYY-MM-DD or ISO 8601 format"
 });
@@ -78,12 +77,11 @@ export const abbreviationSchema = idSchema(50);
 
 export const systemKeySchema = idSchema(100).describe("The unique key of the system.");
 
-export const ticketIdSchema = z
-  .string()
-  .min(1)
-  .max(20)
-  .regex(/^\d+$/, "ticketId must contain digits only.")
-  .describe("The numeric ID of the ticket.");
+/** Numeric identifier (1-20 digits) that ends up in a URL path. */
+export const numericIdSchema = (name: string) =>
+  z.string().min(1).max(20).regex(/^\d+$/, `${name} must contain digits only.`);
+
+export const ticketIdSchema = numericIdSchema("ticketId").describe("The numeric ID of the ticket.");
 
 export const ticketDesignationSchema = z
   .string()
@@ -156,6 +154,7 @@ export const forecastResolutionSchema = z.enum(["fifteen-minutes", "thirty-minut
 export const forecastCategorySchema = z.enum(["dayAhead", "intraday", "intradayOptimized"]);
 
 export const bulkResolutionSchema = z.enum([
+  "minute",
   "interval",
   "fifteen-minutes",
   "thirty-minutes",
@@ -163,12 +162,70 @@ export const bulkResolutionSchema = z.enum([
   "day"
 ]);
 
+export const deviceTypeSchema = z.enum([
+  "inverters",
+  "sensors",
+  "meters",
+  "statuses",
+  "stringboxes",
+  "trackers",
+  "batteries",
+  "power-plant-controllers"
+]);
+
+export type DeviceType = z.infer<typeof deviceTypeSchema>;
+
+export const deviceResolutionSchema = z.enum([
+  "minute",
+  "interval",
+  "fifteen-minutes",
+  "thirty-minutes",
+  "hour",
+  "day",
+  "month",
+  "year"
+]);
+
+export const deviceBulkResolutionSchema = z.enum([
+  "minute",
+  "interval",
+  "fifteen-minutes",
+  "thirty-minutes",
+  "hour",
+  "day"
+]);
+
+export const calculationResolutionSchema = z.enum(["day", "month", "year"]);
+
+export const simulationResolutionSchema = z.enum(["interval", "day", "month", "year"]);
+
+export const inverterPrResolutionSchema = z.enum(["day", "month"]);
+
+export const savingsResolutionSchema = z.enum(["day", "month", "year"]);
+
+/** Date only (`YYYY-MM-DD`), calendar-validated. */
+export const dateOnlySchema = z
+  .string()
+  .refine((value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && isCalendarValid(value), {
+    message: "Must be a date in YYYY-MM-DD format."
+  });
+
+export const deviceIdsSchema = z.array(idSchema(100)).min(1).max(10);
+
+export const abbreviationsPerCallSchema = z.array(abbreviationSchema).min(1).max(5);
+
 const DAY_MS = 86_400_000;
 
-type SpanLimit = { ms: number; label: string };
+type SpanLimit = {
+  ms: number;
+  label: string;
+  /** True when a coarser resolution cannot lift the limit (bulk, status). */
+  splitOnly?: boolean;
+};
 
 /** Maximum from/to span per resolution; `null` means unlimited. */
 export const MAX_SPAN: Record<string, SpanLimit | null> = {
+  minute: { ms: DAY_MS, label: "1 day" },
   interval: { ms: 31 * DAY_MS, label: "31 days" },
   "fifteen-minutes": { ms: 31 * DAY_MS, label: "31 days" },
   "thirty-minutes": { ms: 31 * DAY_MS, label: "31 days" },
@@ -178,28 +235,35 @@ export const MAX_SPAN: Record<string, SpanLimit | null> = {
   year: null
 };
 
-export const BULK_MAX_SPAN: SpanLimit = { ms: DAY_MS, label: "24 hours" };
+export const BULK_MAX_SPAN: SpanLimit = { ms: DAY_MS, label: "24 hours", splitOnly: true };
+
+export const STATUS_MAX_SPAN: SpanLimit = { ms: DAY_MS, label: "24 hours", splitOnly: true };
 
 /**
  * Returns an error message if the from/to span exceeds `limit`, otherwise null.
+ * Set `canCoarsen` to false when the tool offers no coarser resolution to suggest.
  * Offset-less datetimes are interpreted as UTC.
  */
 export function spanError(
   from: string,
   to: string,
   limit: SpanLimit | null,
-  resolution: string
+  resolution: string,
+  canCoarsen = true
 ): string | null {
   if (limit === null) return null;
   const span = Date.parse(normalizeDate(to)) - Date.parse(normalizeDate(from));
   if (span <= limit.ms) return null;
-  return `Invalid range: the maximum span for resolution "${resolution}" is ${limit.label}.`;
+  const hint =
+    limit.splitOnly || !canCoarsen
+      ? "Split the range."
+      : "Split the range or use a coarser resolution.";
+  return `Invalid range: the maximum span for resolution "${resolution}" is ${limit.label}. ${hint}`;
 }
 
 const FORECAST_MAX_SPAN: SpanLimit = { ms: 31 * DAY_MS, label: "1 month" };
 const FORECAST_MAX_FUTURE_MS = 96 * 3_600_000;
 
-/** Returns an error message if only one of `from` and `to` is given, otherwise null. */
 export function pairError(from?: string, to?: string): string | null {
   if ((from === undefined) === (to === undefined)) return null;
   return "Provide both from and to, or neither.";
@@ -216,10 +280,10 @@ export function forecastWindowError(
 ): string | null {
   if (from === undefined || to === undefined) return null;
   if (spanError(from, to, FORECAST_MAX_SPAN, "forecast")) {
-    return `Invalid range: the maximum span for forecasts is ${FORECAST_MAX_SPAN.label}.`;
+    return `Invalid range: the maximum span for forecasts is ${FORECAST_MAX_SPAN.label}. Split the range.`;
   }
   if (Date.parse(normalizeDate(to)) > now + FORECAST_MAX_FUTURE_MS) {
-    return "Forecasts are limited to 96 hours into the future.";
+    return "Forecasts are limited to 96 hours into the future. Choose an end time within 96 hours from now.";
   }
   return null;
 }

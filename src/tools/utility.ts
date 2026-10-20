@@ -10,13 +10,12 @@ export function registerUtilityTools(
 ): void {
   const { withAuditLog } = ctx;
 
-  // Tool: get_current_time
   server.registerTool(
     "get_current_time",
     {
       title: "Get current UTC time",
       description:
-        "Returns the current UTC time. Use this to calculate start and end dates when the user asks for relative time ranges (e.g., 'last 2 days').",
+        "Return the current UTC time. Use it to calculate from and to values when the user asks for relative time ranges such as the last 2 days.",
       inputSchema: {},
       annotations: LOCAL_ANNOTATIONS
     },

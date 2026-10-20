@@ -383,7 +383,11 @@ describe("HttpSession", () => {
       await authenticate();
       await jest.advanceTimersByTimeAsync(61_000);
 
-      await expect(authenticate()).rejects.toEqual(serverError);
+      await expect(authenticate()).rejects.toMatchObject({
+        name: "OAuthRequestError",
+        message: "MeteoControl OAuth request failed.",
+        originalCause: serverError
+      });
       await authenticate();
 
       expect(loginParams(2)).toEqual(
@@ -487,7 +491,11 @@ describe("HttpSession", () => {
       mockedAxios.post.mockRejectedValueOnce(error);
       createSession();
 
-      await expect(authenticate()).rejects.toEqual(error);
+      await expect(authenticate()).rejects.toMatchObject({
+        name: "OAuthRequestError",
+        message: "MeteoControl OAuth request failed.",
+        originalCause: error
+      });
       await authenticate();
 
       expect(mockedAxios.post).toHaveBeenCalledTimes(2);
@@ -569,6 +577,228 @@ describe("HttpSession", () => {
       await jest.advanceTimersByTimeAsync(1);
       expect(instance.get).toHaveBeenCalledTimes(2);
       await both;
+    });
+  });
+
+  describe("cancellation", () => {
+    it("does not start a cached load for a pre-aborted caller", async () => {
+      const session = createSession();
+      const controller = new AbortController();
+      controller.abort();
+      await expect(
+        session.get("/systems", {}, { cacheTtlMs: 1000, signal: controller.signal })
+      ).rejects.toMatchObject({ name: "AbortError" });
+      expect(instance.get).not.toHaveBeenCalled();
+    });
+    const NOW = new Date("2016-02-25T10:31:57.000Z");
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jest.setSystemTime(NOW);
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("abort during throttle wait sends no request", async () => {
+      instance.get.mockResolvedValue({ data: {} });
+      const session = createSession({ minInterval: 100 });
+      const first = session.get("/a");
+      await jest.advanceTimersByTimeAsync(0);
+      await first;
+
+      const controller = new AbortController();
+      const second = session.get("/b", {}, { signal: controller.signal });
+      const assertion = expect(second).rejects.toMatchObject({ name: "AbortError" });
+      await jest.advanceTimersByTimeAsync(50);
+      controller.abort();
+      await assertion;
+
+      await jest.advanceTimersByTimeAsync(500);
+      expect(instance.get).toHaveBeenCalledTimes(1);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it("an already aborted signal sends no request", async () => {
+      const session = createSession();
+      const controller = new AbortController();
+      controller.abort();
+
+      await expect(session.get("/a", {}, { signal: controller.signal })).rejects.toMatchObject({
+        name: "AbortError",
+        message: "Request cancelled."
+      });
+      await expect(
+        session.post("/tickets", {}, { signal: controller.signal })
+      ).rejects.toMatchObject({ name: "AbortError" });
+      expect(instance.get).not.toHaveBeenCalled();
+      expect(instance.post).not.toHaveBeenCalled();
+    });
+
+    it.each(["post", "patch"] as const)(
+      "does not start a %s write when cancellation occurs just before send",
+      async (method) => {
+        const session = createSession({ minInterval: 0 });
+        const controller = new AbortController();
+        const request = session[method]("/tickets", { x: 1 }, { signal: controller.signal });
+        controller.abort();
+
+        await expect(request).rejects.toMatchObject({ name: "AbortError" });
+        expect(instance[method]).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each(["post", "patch"] as const)(
+      "does not cancel a %s write after it has been sent",
+      async (method) => {
+        let resolveWrite: (value: { data: { ok: true } }) => void = () => {};
+        instance[method].mockReturnValue(new Promise((resolve) => (resolveWrite = resolve)));
+        const session = createSession({ minInterval: 0 });
+        const controller = new AbortController();
+        const request = session[method]("/tickets", { x: 1 }, { signal: controller.signal });
+        for (let turn = 0; turn < 12 && !instance[method].mock.calls.length; turn++) {
+          await Promise.resolve();
+        }
+        expect(instance[method]).toHaveBeenCalledTimes(1);
+
+        controller.abort();
+        resolveWrite({ data: { ok: true } });
+        await expect(request).resolves.toMatchObject({ data: { ok: true } });
+        expect(instance[method]).toHaveBeenCalledWith(
+          "/tickets",
+          { x: 1 },
+          { _dispatchSignal: controller.signal, _dispatchReady: true }
+        );
+      }
+    );
+
+    it("abort during minute-reset wait rejects with AbortError", async () => {
+      instance.get.mockResolvedValue({
+        data: {},
+        headers: {
+          date: NOW.toUTCString(),
+          "x-ratelimit-remaining-minute": "0",
+          "x-ratelimit-reset-minute": new Date(NOW.getTime() + 30_000).toUTCString()
+        }
+      });
+      const session = createSession();
+      await session.get("/a");
+
+      const controller = new AbortController();
+      const second = session.get("/b", {}, { signal: controller.signal });
+      const assertion = expect(second).rejects.toMatchObject({ name: "AbortError" });
+      await jest.advanceTimersByTimeAsync(10_000);
+      controller.abort();
+      await assertion;
+
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(instance.get).toHaveBeenCalledTimes(1);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it("abort during the retry backoff rejects with AbortError", async () => {
+      instance.get.mockRejectedValue({ isAxiosError: true, response: { status: 503 } });
+      const session = createSession({ retryBaseDelay: 10_000 });
+      const controller = new AbortController();
+
+      const request = session.get("/a", {}, { signal: controller.signal });
+      const assertion = expect(request).rejects.toMatchObject({ name: "AbortError" });
+      await jest.advanceTimersByTimeAsync(100);
+      controller.abort();
+      await assertion;
+
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(instance.get).toHaveBeenCalledTimes(1);
+    });
+
+    it("axios receives the signal", async () => {
+      instance.get.mockResolvedValue({ data: {} });
+      instance.post.mockResolvedValue({ data: {} });
+      instance.patch.mockResolvedValue({ data: {} });
+      const session = createSession();
+      const { signal } = new AbortController();
+
+      await session.get("/a", { p: 1 }, { signal });
+      await session.post("/b", { x: 1 }, { signal });
+      await session.patch("/c", { y: 2 }, { signal });
+
+      expect(instance.get).toHaveBeenCalledWith("/a", {
+        params: { p: 1 },
+        signal,
+        _dispatchReady: true
+      });
+      expect(instance.post).toHaveBeenCalledWith(
+        "/b",
+        { x: 1 },
+        { _dispatchSignal: signal, _dispatchReady: true }
+      );
+      expect(instance.patch).toHaveBeenCalledWith(
+        "/c",
+        { y: 2 },
+        { _dispatchSignal: signal, _dispatchReady: true }
+      );
+    });
+
+    it("an aborted axios request is not retried", async () => {
+      const controller = new AbortController();
+      instance.get.mockImplementation(() => {
+        controller.abort();
+        return Promise.reject({ isAxiosError: true, code: "ERR_CANCELED" });
+      });
+      const session = createSession();
+
+      await expect(session.get("/a", {}, { signal: controller.signal })).rejects.toMatchObject({
+        name: "AbortError"
+      });
+      expect(instance.get).toHaveBeenCalledTimes(1);
+    });
+
+    it("cached load is not aborted by one waiter", async () => {
+      let resolveLoad: (value: unknown) => void = () => {};
+      instance.get.mockReturnValue(new Promise((resolve) => (resolveLoad = resolve)));
+      const session = createSession();
+      const ttl = { cacheTtlMs: 60_000 };
+      const first = new AbortController();
+      const second = new AbortController();
+
+      const a = session.get("/systems", {}, { ...ttl, signal: first.signal });
+      const b = session.get("/systems", {}, { ...ttl, signal: second.signal });
+      const aAssertion = expect(a).rejects.toMatchObject({ name: "AbortError" });
+      await jest.advanceTimersByTimeAsync(0);
+      first.abort();
+      await aAssertion;
+
+      expect(instance.get).toHaveBeenCalledTimes(1);
+      expect(instance.get).toHaveBeenCalledWith("/systems", {
+        params: {},
+        signal: undefined,
+        _dispatchReady: true
+      });
+      resolveLoad({ status: 200, data: { ok: true } });
+      await expect(b).resolves.toEqual({ status: 200, data: { ok: true } });
+
+      const cached = await session.get("/systems", {}, ttl);
+      expect(cached.data).toEqual({ ok: true });
+      expect(instance.get).toHaveBeenCalledTimes(1);
+    });
+
+    it("removes the abort listeners when waits finish", async () => {
+      instance.get.mockResolvedValue({ data: {} });
+      const session = createSession({ minInterval: 100 });
+      const controller = new AbortController();
+      const remove = jest.spyOn(controller.signal, "removeEventListener");
+      const add = jest.spyOn(controller.signal, "addEventListener");
+
+      const both = Promise.all([
+        session.get("/a", {}, { signal: controller.signal }),
+        session.get("/b", {}, { signal: controller.signal })
+      ]);
+      await jest.advanceTimersByTimeAsync(200);
+      await both;
+
+      expect(add.mock.calls.length).toBeGreaterThan(0);
+      expect(remove).toHaveBeenCalledTimes(add.mock.calls.length);
     });
   });
 
@@ -775,6 +1005,31 @@ describe("HttpSession", () => {
         expect(instance.get).toHaveBeenCalledTimes(2);
       });
 
+      it("quota block never shrinks", async () => {
+        instance.get
+          .mockResolvedValueOnce({
+            data: {},
+            headers: {
+              "x-ratelimit-remaining-day": "0",
+              "x-ratelimit-reset-day": new Date(NOW.getTime() + 86_400_000).toUTCString()
+            }
+          })
+          .mockResolvedValue({ data: {} });
+        const session = createSession();
+
+        await session.get("/a");
+        // Simulates a later response that reports no usable reset time.
+        const track = session as unknown as {
+          trackDailyQuota: (response: { headers?: unknown }) => boolean;
+        };
+        track.trackDailyQuota({ headers: { "x-ratelimit-remaining-day": "0" } });
+
+        await jest.advanceTimersByTimeAsync(60_001);
+        await expect(session.get("/b")).rejects.toBeInstanceOf(QuotaExhaustedError);
+        await jest.advanceTimersByTimeAsync(86_400_000 - 60_001);
+        await expect(session.get("/c")).resolves.toBeDefined();
+      });
+
       it("caps the block at 24 hours", async () => {
         instance.get
           .mockRejectedValueOnce(
@@ -978,6 +1233,25 @@ describe("HttpSession", () => {
 
       expect(instance.get).toHaveBeenCalledTimes(1);
       expect(second).toBe(first);
+    });
+
+    it("cache stores only status and data", async () => {
+      instance.get.mockResolvedValue({
+        status: 200,
+        data: { n: 1 },
+        headers: { "x-test": "1" },
+        config: { headers: { Authorization: "Bearer secret" } },
+        request: {}
+      });
+      const session = createSession();
+
+      const first = await session.get("/systems", {}, ttl);
+      const second = await session.get("/systems", {}, ttl);
+
+      expect(first).toEqual({ status: 200, data: { n: 1 } });
+      expect(first).not.toHaveProperty("config");
+      expect(second).toBe(first);
+      expect(instance.get).toHaveBeenCalledTimes(1);
     });
 
     it("cache false sends every request", async () => {

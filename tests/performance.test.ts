@@ -20,10 +20,15 @@ describe("Performance Benchmark", () => {
   };
 
   beforeEach(() => {
+    mockedAxios.post.mockResolvedValue({ data: { access_token: "test-token", expires_in: 3600 } });
     mockedAxios.create.mockReturnValue(
       mockClientInstance as unknown as ReturnType<typeof axios.create>
     );
-    client = new VcomClient(apiKey, { minInterval: 500 }); // Faster interval for tests
+    client = new VcomClient(apiKey, {
+      minInterval: 500,
+      username: "offline-test-user",
+      password: "offline-test-password"
+    }); // Faster interval for tests
   });
 
   afterEach(() => {

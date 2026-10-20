@@ -1,6 +1,6 @@
 import { BaseClient } from "./BaseClient";
 import { CACHE_TTL_MS } from "./cacheTtl";
-import { MeasurementPoint, MeasurementResponse } from "./types";
+import { CallOptions, MeasurementPoint, MeasurementResponse } from "./types";
 
 function toNumericValue(raw: unknown): number | null {
   if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
@@ -8,6 +8,8 @@ function toNumericValue(raw: unknown): number | null {
   const parsed = Number.parseFloat(raw);
   return Number.isFinite(parsed) ? parsed : null;
 }
+
+export type MeasurementSource = "basics" | "calculations";
 
 const MAX_ABBREVIATIONS_PER_REQUEST = 5;
 
@@ -18,26 +20,31 @@ function chunk<T>(items: T[], size: number): T[][] {
 }
 
 export class MeasurementsClient extends BaseClient {
-  async getMeasurements(params: {
-    systemKey: string;
-    startDate: string;
-    endDate: string;
-    measurementType: string[];
-    resolution?: string;
-  }): Promise<{ measurements: MeasurementPoint[] }> {
+  async getMeasurements(
+    params: {
+      systemKey: string;
+      startDate: string;
+      endDate: string;
+      measurementType: string[];
+      resolution?: string;
+      source?: MeasurementSource;
+    },
+    options: CallOptions = {}
+  ): Promise<{ measurements: MeasurementPoint[] }> {
     const types = [...new Set(params.measurementType)];
+    const segment = params.source ?? "basics";
     const path = (ids: string[]) =>
-      `/systems/${this.encode(params.systemKey)}/basics/abbreviations/${ids.map(this.encode).join(",")}/measurements`;
+      `/systems/${this.encode(params.systemKey)}/${segment}/abbreviations/${ids.map(this.encode).join(",")}/measurements`;
 
     // Sequential, so a failing chunk (e.g. an exhausted quota) stops further requests.
     const responses = [];
     for (const ids of chunk(types, MAX_ABBREVIATIONS_PER_REQUEST)) {
       responses.push(
-        await this._get<MeasurementResponse>(path(ids), {
-          from: params.startDate,
-          to: params.endDate,
-          resolution: params.resolution
-        })
+        await this._get<MeasurementResponse>(
+          path(ids),
+          { from: params.startDate, to: params.endDate, resolution: params.resolution },
+          { signal: options.signal }
+        )
       );
     }
 
@@ -65,67 +72,88 @@ export class MeasurementsClient extends BaseClient {
     return { measurements };
   }
 
-  async getBulkMeasurements(params: {
-    systemKey: string;
-    from: string;
-    to: string;
-    resolution?: string;
-    abbreviations?: string[];
-    deviceIds?: string[];
-  }) {
+  async getBulkMeasurements(
+    params: {
+      systemKey: string;
+      from: string;
+      to: string;
+      resolution?: string;
+      abbreviations?: string[];
+      deviceIds?: string[];
+    },
+    options: CallOptions = {}
+  ) {
     const path = `/systems/${this.encode(params.systemKey)}/bulk/measurements`;
-    const response = await this._get(path, {
-      from: params.from,
-      to: params.to,
-      resolution: params.resolution,
-      abbreviations: params.abbreviations?.join(","),
-      deviceIds: params.deviceIds?.join(",")
-    });
-    return response.data;
-  }
-
-  async getBasicsAbbreviations(systemKey: string) {
     const response = await this._get(
-      `/systems/${this.encode(systemKey)}/basics/abbreviations`,
-      {},
-      { cacheTtlMs: CACHE_TTL_MS.abbreviations }
+      path,
+      {
+        from: params.from,
+        to: params.to,
+        resolution: params.resolution,
+        abbreviations: params.abbreviations?.join(","),
+        deviceIds: params.deviceIds?.join(",")
+      },
+      { signal: options.signal }
     );
     return response.data;
   }
 
-  async getSatelliteIrradiance(params: {
-    systemKey: string;
-    from: string;
-    to: string;
-    resolution?: string;
-  }) {
-    const path = `/systems/${this.encode(params.systemKey)}/satellite/irradiance`;
-    const response = await this._get(path, {
-      from: params.from,
-      to: params.to,
-      resolution: params.resolution
-    });
+  async getBasicsAbbreviations(systemKey: string, options: CallOptions = {}) {
+    const response = await this._get(
+      `/systems/${this.encode(systemKey)}/basics/abbreviations`,
+      {},
+      { cacheTtlMs: CACHE_TTL_MS.abbreviations, signal: options.signal }
+    );
     return response.data;
   }
 
-  async getForecast(params: {
-    systemKey: string;
-    from?: string;
-    to?: string;
-    format?: string;
-    resolution?: string;
-    timezone?: string;
-    category?: string;
-  }) {
+  async getCalculationAbbreviations(systemKey: string, options: CallOptions = {}) {
+    const response = await this._get(
+      `/systems/${this.encode(systemKey)}/calculations/abbreviations`,
+      {},
+      { cacheTtlMs: CACHE_TTL_MS.calculationAbbreviations, signal: options.signal }
+    );
+    return response.data;
+  }
+
+  async getSatelliteIrradiance(
+    params: { systemKey: string; from: string; to: string; resolution?: string },
+    options: CallOptions = {}
+  ) {
+    const path = `/systems/${this.encode(params.systemKey)}/satellite/irradiance`;
+    const response = await this._get(
+      path,
+      { from: params.from, to: params.to, resolution: params.resolution },
+      { signal: options.signal }
+    );
+    return response.data;
+  }
+
+  async getForecast(
+    params: {
+      systemKey: string;
+      from?: string;
+      to?: string;
+      format?: string;
+      resolution?: string;
+      timezone?: string;
+      category?: string;
+    },
+    options: CallOptions = {}
+  ) {
     const path = `/systems/${this.encode(params.systemKey)}/forecasts/forecast`;
-    const response = await this._get(path, {
-      from: params.from,
-      to: params.to,
-      format: params.format ?? "json",
-      resolution: params.resolution,
-      timezone: params.timezone,
-      category: params.category
-    });
+    const response = await this._get(
+      path,
+      {
+        from: params.from,
+        to: params.to,
+        format: params.format ?? "json",
+        resolution: params.resolution,
+        timezone: params.timezone,
+        category: params.category
+      },
+      { signal: options.signal }
+    );
     return response.data;
   }
 }

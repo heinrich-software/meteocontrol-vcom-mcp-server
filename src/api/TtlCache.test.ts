@@ -60,4 +60,41 @@ describe("TtlCache", () => {
 
     expect(load).toHaveBeenCalledTimes(3);
   });
+
+  it("retains at most the default bound and evicts the oldest entry", async () => {
+    const bounded = new TtlCache(() => time);
+    const loads = Array.from({ length: 501 }, (_, index) =>
+      jest.fn().mockResolvedValue(`value-${index}`)
+    );
+
+    for (let index = 0; index < 501; index++) {
+      await bounded.getOrLoad(`key-${index}`, 100, loads[index]);
+    }
+    await bounded.getOrLoad("key-1", 100, loads[1]);
+    await bounded.getOrLoad("key-0", 100, loads[0]);
+
+    expect(loads[1]).toHaveBeenCalledTimes(1);
+    expect(loads[0]).toHaveBeenCalledTimes(2);
+  });
+
+  it("removes expired entries before retaining a new value", async () => {
+    const bounded = new TtlCache(() => time, 2);
+    const loadA = jest.fn().mockResolvedValueOnce("a").mockResolvedValueOnce("a2");
+    const loadB = jest.fn().mockResolvedValueOnce("b").mockResolvedValueOnce("b2");
+    const loadC = jest.fn().mockResolvedValue("c");
+
+    await bounded.getOrLoad("a", 10, loadA);
+    await bounded.getOrLoad("b", 10, loadB);
+    time += 10;
+    await bounded.getOrLoad("c", 100, loadC);
+    await bounded.getOrLoad("b", 100, loadB);
+    await bounded.getOrLoad("c", 100, loadC);
+
+    expect(loadB).toHaveBeenCalledTimes(2);
+    expect(loadC).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects invalid entry bounds", () => {
+    expect(() => new TtlCache(Date.now, 0)).toThrow("maxEntries must be a positive integer.");
+  });
 });

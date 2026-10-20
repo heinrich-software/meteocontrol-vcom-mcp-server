@@ -1,7 +1,8 @@
 import { VcomClient } from "../api/vcomClient";
 import { Logger, getSafeErrorMessage, sanitizeErrorMessage } from "../utils/logger";
 import { QuotaExhaustedError, isResponseTooLarge } from "../api/HttpSession";
-import { isValidRange } from "../validation";
+import { isAbortError } from "../api/abort";
+import { isValidRange, spanError } from "../validation";
 
 export const READ_ONLY_ANNOTATIONS = { readOnlyHint: true, openWorldHint: true } as const;
 export const LOCAL_ANNOTATIONS = { readOnlyHint: true, openWorldHint: false } as const;
@@ -10,6 +11,21 @@ export type ToolErrorResult = {
   isError: boolean;
   content: { type: "text"; text: string }[];
 };
+
+export function errorResult(text: string): ToolErrorResult {
+  return { isError: true, content: [{ type: "text" as const, text }] };
+}
+
+export function spanErrorResult(
+  from: string,
+  to: string,
+  limit: Parameters<typeof spanError>[2],
+  resolution: string,
+  canCoarsen = true
+): ToolErrorResult | null {
+  const message = spanError(from, to, limit, resolution, canCoarsen);
+  return message ? errorResult(message) : null;
+}
 
 export interface ToolContext {
   client: VcomClient;
@@ -81,7 +97,9 @@ export function createToolContext(client: VcomClient, logger: Logger): ToolConte
     let message = "An unexpected error occurred.";
     let statusCode: number | undefined;
 
-    if (error instanceof QuotaExhaustedError) {
+    if (isAbortError(error)) {
+      message = `Request cancelled in ${context}.`;
+    } else if (error instanceof QuotaExhaustedError) {
       statusCode = 429;
       const resetHint = error.resetAt
         ? `It resets at ${error.resetAt}.`
