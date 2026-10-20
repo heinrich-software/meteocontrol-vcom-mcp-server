@@ -250,7 +250,7 @@ The server offers three prompts. A prompt is a ready-made task with a fixed list
 
 | Prompt | Arguments | What it does |
 |--------|-----------|--------------|
-| `system_health_check` | `systemKey` | Checks the last data input, open alarms, open tickets and today's energy against the simulation. Ends with a status and a next action. |
+| `system_health_check` | `systemKey` | Checks the last data input, open alarms, open tickets and the previous full day's energy against the simulation. Ends with a status and a next action. |
 | `monthly_performance_report` | `systemKey`, `month` (`YYYY-MM`) | Reports energy, PR and availability against the KPI targets, and lists the tickets of the month. |
 | `investigate_ticket` | `ticketId` | Loads a ticket with all details, finds its alarms and inspects the inverter data around the outage. |
 

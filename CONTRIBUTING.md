@@ -11,25 +11,22 @@ By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
     ```bash
     git clone https://github.com/heinrich-software/meteocontrol-vcom-mcp-server.git
     cd meteocontrol-vcom-mcp-server
-    npm install
+    npm ci
     ```
-3.  **Environment**: Create a `.env` file based on `.env.example`:
-    ```bash
-    cp .env.example .env
-    ```
-    Set all three credentials: `METEOCONTROL_API_KEY`, `METEOCONTROL_USERNAME` and `METEOCONTROL_PASSWORD`.
-    Never commit `.env`. Never paste real credentials into issues or pull requests.
-4.  **Husky**: Pre-commit hooks are installed automatically. They run lint and format checks on staged files.
+3.  **Credentials**: Tests, build and CI run offline. No VCOM account or `.env` file is required. Never commit credentials or paste them into issues or pull requests. The optional live smoke check requires a VCOM API key, username and password; see [Getting Started](docs/GETTING_STARTED.md).
+4.  **Husky**: Git hooks are installed during `npm ci`. They run lint and format checks on staged files.
 
 ## Quality Gates
 
 CI runs these commands. All of them must pass:
 
 ```bash
+npm audit --omit=dev --audit-level=high
 npm run typecheck
 npm run lint
 npm run format:check
 npm run test:ci
+npm run test:smoke-script
 npm run build
 ```
 
@@ -48,14 +45,14 @@ New features need unit tests. Tests must not call the live API.
 
 ## Commit Messages
 
-Use [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `test:`, `refactor:`.
+Use [Conventional Commits](https://www.conventionalcommits.org/), for example `feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `test:` or `refactor:`. Keep commits focused. Pull requests are merged with a squash commit; use a concise Conventional Commit subject for the squash message.
 
 ## Pull Request Process
 
 1.  Make sure all quality gates pass locally.
 2.  Update `README.md`, `docs/` and `CHANGELOG.md` if you add features or change behavior.
 3.  Describe what changed and why in the pull request.
-4.  A maintainer reviews the pull request.
+4.  A maintainer reviews and squash-merges the pull request.
 
 ## Questions and Feature Requests
 

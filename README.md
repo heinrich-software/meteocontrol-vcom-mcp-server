@@ -124,7 +124,7 @@ It also offers three prompts. A client shows them as prompt templates or slash c
 
 | Prompt | Arguments | Purpose |
 |--------|-----------|---------|
-| `system_health_check` | `systemKey` | Last data input, open alarms and tickets, today's energy against the simulation. |
+| `system_health_check` | `systemKey` | Last data input, open alarms and tickets, previous full day's energy against the simulation. |
 | `monthly_performance_report` | `systemKey`, `month` (`YYYY-MM`) | Energy, PR and availability against KPI targets, plus the tickets of the month. |
 | `investigate_ticket` | `ticketId` | Ticket details, related alarms and device data around the outage. |
 
@@ -162,10 +162,11 @@ Write tools change data in VCOM. Enable them only if you accept that the assista
 ```bash
 git clone https://github.com/heinrich-software/meteocontrol-vcom-mcp-server.git
 cd meteocontrol-vcom-mcp-server
-npm install
-cp .env.example .env   # then fill in your credentials
+npm ci
 npm run build
 ```
+
+Development, tests and CI run without VCOM credentials. See [CONTRIBUTING.md](CONTRIBUTING.md) for all quality gates. Only the optional live smoke check requires credentials.
 
 | Script | Purpose |
 |--------|---------|
