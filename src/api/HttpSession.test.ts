@@ -383,7 +383,11 @@ describe("HttpSession", () => {
       await authenticate();
       await jest.advanceTimersByTimeAsync(61_000);
 
-      await expect(authenticate()).rejects.toEqual(serverError);
+      await expect(authenticate()).rejects.toMatchObject({
+        name: "OAuthRequestError",
+        message: "MeteoControl OAuth request failed.",
+        originalCause: serverError
+      });
       await authenticate();
 
       expect(loginParams(2)).toEqual(
@@ -487,7 +491,11 @@ describe("HttpSession", () => {
       mockedAxios.post.mockRejectedValueOnce(error);
       createSession();
 
-      await expect(authenticate()).rejects.toEqual(error);
+      await expect(authenticate()).rejects.toMatchObject({
+        name: "OAuthRequestError",
+        message: "MeteoControl OAuth request failed.",
+        originalCause: error
+      });
       await authenticate();
 
       expect(mockedAxios.post).toHaveBeenCalledTimes(2);

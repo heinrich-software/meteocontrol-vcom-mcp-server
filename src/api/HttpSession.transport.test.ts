@@ -69,6 +69,158 @@ describe("HttpSession real Axios transport boundary", () => {
     await expect(pending).resolves.toMatchObject({ data: { id: "T1" } });
   });
 
+  it.each(["post", "patch"] as const)(
+    "blocks a %s cancelled at the final adapter boundary",
+    async (method) => {
+      const hits: string[] = [];
+      const server = http.createServer((request, response_) => {
+        hits.push(request.method ?? "");
+        response_.end("{}");
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const session = new HttpSession("fixture-key", config);
+      const client = clientOf(session);
+      const controller = new AbortController();
+      controller.abort();
+      const adapter = axios.getAdapter(client.defaults.adapter);
+      const request = {
+        ...client.defaults,
+        url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/tickets`,
+        method,
+        headers: new axios.AxiosHeaders(),
+        _dispatchSignal: controller.signal
+      } as unknown as InternalAxiosRequestConfig & { _dispatchSignal: AbortSignal };
+      try {
+        await expect(adapter(request)).rejects.toMatchObject({ name: "AbortError" });
+        expect(hits).toEqual([]);
+      } finally {
+        await new Promise<void>((resolve, reject) =>
+          server.close((error) => (error ? reject(error) : resolve()))
+        );
+      }
+    }
+  );
+
+  it.each(["post", "patch"] as const)(
+    "does not pass cancellation to the real HTTP adapter after a %s starts",
+    async (method) => {
+      let received!: () => void;
+      const started = new Promise<void>((resolve) => (received = resolve));
+      const server = http.createServer((_request, response_) => {
+        received();
+        setTimeout(() => response_.end(JSON.stringify({ id: "T1" })), 30);
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      let adapterSignal: AbortSignal | undefined;
+      axios.defaults.adapter = (request) => {
+        if (request.url?.endsWith("/login")) {
+          return Promise.resolve(response(request, { access_token: "fixture-token" }));
+        }
+        adapterSignal = request.signal as AbortSignal | undefined;
+        return axios.getAdapter("http")({
+          ...request,
+          url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/tickets`,
+          proxy: false
+        });
+      };
+      const session = new HttpSession("fixture-key", config);
+      const controller = new AbortController();
+      try {
+        const pending = session[method]("/tickets", {}, { signal: controller.signal });
+        await started;
+        expect(adapterSignal).toBeUndefined();
+        controller.abort();
+        await expect(pending).resolves.toMatchObject({ data: { id: "T1" } });
+      } finally {
+        await new Promise<void>((resolve, reject) =>
+          server.close((error) => (error ? reject(error) : resolve()))
+        );
+      }
+    }
+  );
+
+  it.each([429, 503])("keeps OAuth %i out of API retry and quota state", async (status) => {
+    let tokenCalls = 0;
+    let apiCalls = 0;
+    axios.defaults.adapter = async (request) => {
+      tokenCalls++;
+      const error = new AxiosError(`OAuth ${status}`, "ERR_BAD_RESPONSE", request);
+      error.response = {
+        status,
+        statusText: "OAuth failure",
+        config: request,
+        data: {},
+        headers: {
+          date: new Date().toUTCString(),
+          "x-ratelimit-remaining-day": "0",
+          "x-ratelimit-reset-day": new Date(Date.now() + 3_600_000).toUTCString()
+        }
+      };
+      throw error;
+    };
+    const session = new HttpSession("fixture-key", { ...config, maxRetries: 3 });
+    const state = session as unknown as {
+      quotaExhaustedUntil: number;
+      oauthQuotaExhaustedUntil: number;
+    };
+    clientOf(session).defaults.adapter = async (request) => {
+      apiCalls++;
+      return response(request);
+    };
+    await expect(session.get("/systems")).rejects.toMatchObject({
+      name: "OAuthRequestError",
+      message: "MeteoControl OAuth request failed."
+    });
+    expect(tokenCalls).toBe(1);
+    expect(apiCalls).toBe(0);
+    expect(state.quotaExhaustedUntil).toBe(0);
+    expect(state.oauthQuotaExhaustedUntil).toBeGreaterThan(Date.now());
+  });
+
+  it("keeps OAuth reauthentication failures out of API quota and retry state", async () => {
+    let tokenCalls = 0;
+    let apiCalls = 0;
+    axios.defaults.adapter = async (request) => {
+      tokenCalls++;
+      if (tokenCalls === 1) return response(request, { access_token: "fixture-token" });
+      const error = new AxiosError("reauth failed", "ERR_BAD_RESPONSE", request);
+      error.response = {
+        status: 503,
+        statusText: "Unavailable",
+        config: request,
+        data: {},
+        headers: {
+          date: new Date().toUTCString(),
+          "x-ratelimit-remaining-day": "0",
+          "x-ratelimit-reset-day": new Date(Date.now() + 3_600_000).toUTCString()
+        }
+      };
+      throw error;
+    };
+    const session = new HttpSession("fixture-key", { ...config, maxRetries: 3 });
+    const state = session as unknown as {
+      quotaExhaustedUntil: number;
+      oauthQuotaExhaustedUntil: number;
+    };
+    clientOf(session).defaults.adapter = async (request) => {
+      apiCalls++;
+      const error = new AxiosError("unauthorized", "ERR_BAD_REQUEST", request);
+      error.response = {
+        status: 401,
+        statusText: "Unauthorized",
+        config: request,
+        data: {},
+        headers: {}
+      };
+      throw error;
+    };
+    await expect(session.get("/systems")).rejects.toMatchObject({ name: "OAuthRequestError" });
+    expect(tokenCalls).toBe(2);
+    expect(apiCalls).toBe(1);
+    expect(state.quotaExhaustedUntil).toBe(0);
+    expect(state.oauthQuotaExhaustedUntil).toBeGreaterThan(Date.now());
+  });
+
   it("does not replay a write aborted while 401 reauthentication is pending", async () => {
     let tokenCalls = 0;
     let releaseReauth!: (value: AxiosResponse) => void;
@@ -233,7 +385,9 @@ describe("HttpSession real Axios transport boundary", () => {
       targetHits.push(request.url ?? "");
       response_.end(JSON.stringify({ access_token: "redirected" }));
     });
+    const sourceHits: string[] = [];
     const source = http.createServer((request, response_) => {
+      sourceHits.push(request.url ?? "");
       if (request.url === "/large") {
         response_.setHeader("content-type", "application/json");
         response_.end(JSON.stringify({ access_token: "x".repeat(2048) }));
@@ -255,9 +409,10 @@ describe("HttpSession real Axios transport boundary", () => {
       const fetchToken = (
         oversized as unknown as { requestToken: (grant: Record<string, string>) => Promise<void> }
       ).requestToken;
-      await expect(fetchToken.call(oversized, { grant_type: "password" })).rejects.toThrow(
-        /maxContentLength/
-      );
+      await expect(fetchToken.call(oversized, { grant_type: "password" })).rejects.toMatchObject({
+        name: "OAuthRequestError",
+        message: "MeteoControl OAuth request failed."
+      });
 
       axios.defaults.adapter = (request) =>
         adapter({ ...request, url: `${sourceUrl}/login`, proxy: false });
@@ -269,11 +424,17 @@ describe("HttpSession real Axios transport boundary", () => {
       ).requestToken;
       await expect(
         redirectToken.call(redirectedOAuth, { grant_type: "password" })
-      ).rejects.toMatchObject({ response: { status: 307 } });
+      ).rejects.toMatchObject({
+        name: "OAuthRequestError",
+        originalCause: { response: { status: 307 } }
+      });
 
       const redirectedApi = new HttpSession("fixture-key", config);
       clientOf(redirectedApi).defaults.baseURL = sourceUrl;
-      clientOf(redirectedApi).defaults.adapter = adapter;
+      axios.defaults.adapter = async (request) =>
+        response(request, { access_token: "fixture-token" });
+      clientOf(redirectedApi).defaults.adapter = (request) =>
+        adapter({ ...request, url: `${sourceUrl}/api-redirect`, proxy: false });
       await expect(redirectedApi.get("/api-redirect")).rejects.toMatchObject({
         response: { status: 307 }
       });
@@ -285,6 +446,7 @@ describe("HttpSession real Axios transport boundary", () => {
         target.close((error) => (error ? reject(error) : resolve()))
       );
     }
+    expect(sourceHits).toContain("/api-redirect");
     expect(targetHits).toEqual([]);
   });
 });

@@ -44,6 +44,20 @@ type RetryableRequestConfig = InternalAxiosRequestConfig & {
 };
 type HttpMethod = "GET" | "POST" | "PATCH";
 
+class OAuthRequestError extends Error {
+  readonly originalCause: unknown;
+
+  constructor(cause: unknown) {
+    super("MeteoControl OAuth request failed.");
+    this.name = "OAuthRequestError";
+    this.originalCause = cause;
+  }
+}
+
+function oauthCause(error: unknown): unknown {
+  return error instanceof OAuthRequestError ? error.originalCause : error;
+}
+
 const MAX_BACKOFF_MS = 30000;
 const BEARER_PREFIX = "Bearer ";
 const TOKEN_EXPIRY_MARGIN_MS = 60_000;
@@ -104,6 +118,7 @@ export class HttpSession {
   private quotaResetRaw: string | null = null;
   private oauthRateLimitedUntil = 0;
   private oauthQuotaExhaustedUntil = 0;
+  private readonly dispatchedWriteSignals = new WeakSet<AbortSignal>();
   private readonly cache: TtlCache | null;
 
   constructor(apiKey: string, config: VcomClientConfig = {}) {
@@ -123,6 +138,29 @@ export class HttpSession {
         Accept: "application/json"
       }
     });
+
+    // Guard local write cancellation at the final synchronous transport boundary.
+    // The adapter receives no signal for writes, so an in-flight write can complete.
+    if (this.client.defaults) {
+      const adapter = axios.getAdapter(this.client.defaults.adapter ?? axios.defaults.adapter);
+      this.client.defaults.adapter = (requestConfig) => {
+        const dispatchConfig = requestConfig as RetryableRequestConfig;
+        const { _dispatchSignal, ...transportConfig } = dispatchConfig;
+        const method = String(requestConfig.method).toLowerCase();
+        const write = method === "post" || method === "patch";
+        const localSignal = _dispatchSignal ?? (requestConfig.signal as AbortSignal | undefined);
+        if (write) {
+          try {
+            throwIfAborted(localSignal);
+          } catch (error) {
+            return Promise.reject(error);
+          }
+          if (localSignal) this.dispatchedWriteSignals.add(localSignal);
+        }
+        if (write) transportConfig.signal = undefined;
+        return adapter(transportConfig);
+      };
+    }
 
     this.client.interceptors.request.use(async (requestConfig) => {
       const dispatchConfig = requestConfig as RetryableRequestConfig;
@@ -278,7 +316,7 @@ export class HttpSession {
       });
       return true;
     } catch (error) {
-      if (!isAuthRejection(error)) throw error;
+      if (!isAuthRejection(oauthCause(error))) throw error;
       this.refreshToken = null;
       return false;
     }
@@ -300,7 +338,7 @@ export class HttpSession {
       });
       this.invalidCredentialsAt = null;
     } catch (error) {
-      if (isAuthRejection(error)) {
+      if (isAuthRejection(oauthCause(error))) {
         this.invalidCredentialsAt = Date.now();
         throw new Error(INVALID_CREDENTIALS_MESSAGE);
       }
@@ -341,7 +379,7 @@ export class HttpSession {
     } catch (error) {
       const responseError = error as AxiosError;
       this.trackOAuthLimits(responseError.response, responseError.response?.status === 429);
-      throw error;
+      throw new OAuthRequestError(error);
     }
     this.trackOAuthLimits(response, false);
 
@@ -476,8 +514,9 @@ export class HttpSession {
         return { status: response.status, data: response.data };
       } catch (error) {
         // A cancelled request is final: never retry it.
-        if (signal?.aborted) throw createAbortError();
+        if (signal?.aborted && !this.dispatchedWriteSignals.has(signal)) throw createAbortError();
         if (isAbortError(error)) throw error;
+        if (error instanceof OAuthRequestError) throw error;
         if (axios.isAxiosError(error)) {
           lastError = error;
           const exceeded = error.response?.status === 429;

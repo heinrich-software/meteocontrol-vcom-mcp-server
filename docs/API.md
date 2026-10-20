@@ -261,7 +261,7 @@ Get bulk measurements of one system for a range of at most 24 hours, optionally 
   - `systemKey` (string, required).
   - `from` (string, required): start date or datetime.
   - `to` (string, required): end date or datetime, at most 24 hours after `from`.
-  - `resolution` (string, optional): `interval`, `fifteen-minutes`, `thirty-minutes`, `hour` or `day`. Default `interval`.
+  - `resolution` (string, optional): `interval`, `minute`, `fifteen-minutes`, `thirty-minutes`, `hour` or `day`. Default `interval`.
   - `abbreviations` (string[], optional, 1-20 items of 1-50 characters, ID rule): return only these abbreviations.
   - `deviceIds` (string[], optional, 1-50 items): return only these devices.
 - **Endpoint**: `GET /systems/{systemKey}/bulk/measurements`
