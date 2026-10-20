@@ -156,9 +156,13 @@ export async function runSmoke({ client: injectedClient } = {}) {
   return failed;
 }
 
+export function smokeExitCode(failed) {
+  return failed ? 1 : 0;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   runSmoke()
-    .then((failed) => process.exit(failed ? 1 : 0))
+    .then((failed) => process.exit(smokeExitCode(failed)))
     .catch((error) => {
       console.error(
         `Smoke check failed: ${error instanceof Error ? error.constructor.name : "unknown error"}`

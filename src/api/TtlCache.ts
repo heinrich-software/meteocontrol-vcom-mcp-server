@@ -3,12 +3,21 @@ interface Entry {
   value: unknown;
 }
 
+const DEFAULT_MAX_ENTRIES = 500;
+
 /** In-memory cache with a per-call TTL and single-flight loading per key. */
 export class TtlCache {
   private readonly entries = new Map<string, Entry>();
   private readonly inflight = new Map<string, Promise<unknown>>();
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(
+    private readonly now: () => number = Date.now,
+    private readonly maxEntries = DEFAULT_MAX_ENTRIES
+  ) {
+    if (!Number.isInteger(maxEntries) || maxEntries < 1) {
+      throw new RangeError("maxEntries must be a positive integer.");
+    }
+  }
 
   /**
    * The cached value is returned as is (not cloned): callers must treat it as read-only.
@@ -23,7 +32,13 @@ export class TtlCache {
 
     const promise = load()
       .then((value) => {
+        this.removeExpiredEntries();
         this.entries.set(key, { value, expiresAt: this.now() + ttlMs });
+        while (this.entries.size > this.maxEntries) {
+          const oldestKey = this.entries.keys().next().value;
+          if (oldestKey === undefined) break;
+          this.entries.delete(oldestKey);
+        }
         return value;
       })
       .finally(() => {
@@ -35,5 +50,12 @@ export class TtlCache {
 
   clear(): void {
     this.entries.clear();
+  }
+
+  private removeExpiredEntries(): void {
+    const now = this.now();
+    for (const [key, entry] of this.entries) {
+      if (entry.expiresAt <= now) this.entries.delete(key);
+    }
   }
 }

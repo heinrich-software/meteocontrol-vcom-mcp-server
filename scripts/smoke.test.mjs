@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runSmoke } from "./smoke.mjs";
+import { runSmoke, smokeExitCode } from "./smoke.mjs";
 import {
   firstAbbreviation,
   firstDeviceId,
@@ -80,5 +80,99 @@ test("runner skips optional access-denied results without failing", async () => 
     assert.ok(logs.includes("get_system_details: skipped, feature not available"));
   } finally {
     console.log = originalLog;
+  }
+});
+
+test("runner skips optional not-found results and reports skipped as unverified", async () => {
+  const logs = [];
+  const calls = [];
+  const client = {
+    async listTools() {
+      return { tools: [] };
+    },
+    async callTool({ name }) {
+      calls.push(name);
+      if (name === "get_systems") {
+        return { content: [{ type: "text", text: JSON.stringify({ data: [{ key: "SYS-1" }] }) }] };
+      }
+      if (name === "get_system_details") {
+        return { isError: true, content: [{ type: "text", text: "Resource not found (404)" }] };
+      }
+      return { content: [{ type: "text", text: JSON.stringify({ data: [] }) }] };
+    },
+    async close() {}
+  };
+  const originalLog = console.log;
+  console.log = (message) => logs.push(message);
+  try {
+    assert.equal(await runSmoke({ client }), false);
+    assert.equal(calls[0], "get_current_time");
+    assert.ok(calls.includes("get_systems"));
+    assert.ok(logs.includes("get_system_details: skipped, feature not available"));
+  } finally {
+    console.log = originalLog;
+  }
+});
+
+test("unexpected errors on optional calls fail and injected clients need no credentials", async () => {
+  const calls = [];
+  const client = {
+    async listTools() {
+      return { tools: [] };
+    },
+    async callTool({ name }) {
+      calls.push(name);
+      if (name === "get_systems") {
+        return { content: [{ type: "text", text: JSON.stringify({ data: [{ key: "SYS-1" }] }) }] };
+      }
+      if (name === "get_system_details") {
+        return { isError: true, content: [{ type: "text", text: "Service unavailable (500)" }] };
+      }
+      return { content: [{ type: "text", text: JSON.stringify({ data: [] }) }] };
+    },
+    async close() {}
+  };
+  const originalLog = console.log;
+  const credentialNames = [
+    "METEOCONTROL_API_KEY",
+    "METEOCONTROL_USERNAME",
+    "METEOCONTROL_PASSWORD"
+  ];
+  const originalCredentials = Object.fromEntries(
+    credentialNames.map((name) => [name, process.env[name]])
+  );
+  for (const name of credentialNames) delete process.env[name];
+  console.log = () => {};
+  try {
+    assert.equal(await runSmoke({ client }), true);
+    assert.equal(calls.length, 13);
+    assert.equal(smokeExitCode(true), 1);
+    assert.equal(smokeExitCode(false), 0);
+  } finally {
+    console.log = originalLog;
+    for (const name of credentialNames) {
+      if (originalCredentials[name] === undefined) delete process.env[name];
+      else process.env[name] = originalCredentials[name];
+    }
+  }
+});
+
+test("live runner reports missing environment variables before connecting", async () => {
+  const credentialNames = [
+    "METEOCONTROL_API_KEY",
+    "METEOCONTROL_USERNAME",
+    "METEOCONTROL_PASSWORD"
+  ];
+  const originalCredentials = Object.fromEntries(
+    credentialNames.map((name) => [name, process.env[name]])
+  );
+  for (const name of credentialNames) delete process.env[name];
+  try {
+    await assert.rejects(runSmoke(), /METEOCONTROL_API_KEY, METEOCONTROL_USERNAME, METEOCONTROL_PASSWORD/);
+  } finally {
+    for (const name of credentialNames) {
+      if (originalCredentials[name] === undefined) delete process.env[name];
+      else process.env[name] = originalCredentials[name];
+    }
   }
 });

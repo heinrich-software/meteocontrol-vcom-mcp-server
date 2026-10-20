@@ -89,7 +89,7 @@ The maximum time between `from` and `to` depends on the resolution. These limits
 
 | Resolution | Maximum span |
 |------------|--------------|
-| `minute` (device tools only) | 1 day |
+| `minute` (device and bulk tools) | 1 day |
 | `interval`, `fifteen-minutes`, `thirty-minutes`, `hour` | 31 days |
 | `day` | 60 days |
 | `month` | 1 year (366 days) |
@@ -108,7 +108,7 @@ Resolutions each tool offers:
 | `get_portfolio_measurements` | `day`, `month`, `year` |
 | `get_environmental_savings` | `day`, `month`, `year` (no span check) |
 
-The `minute` resolution works only on blue'Log XM/XC with firmware 2.0 or higher.
+The `minute` resolution works only on blue'Log XM/XC with firmware 2.0 or higher. System and device bulk requests still have a maximum span of 24 hours for every resolution.
 
 Other limits:
 
@@ -265,7 +265,7 @@ Get bulk measurements of one system for a range of at most 24 hours, optionally 
   - `abbreviations` (string[], optional, 1-20 items of 1-50 characters, ID rule): return only these abbreviations.
   - `deviceIds` (string[], optional, 1-50 items): return only these devices.
 - **Endpoint**: `GET /systems/{systemKey}/bulk/measurements`
-- **Notes**: The response is JSON. The `minute` resolution and the CSV format are not offered. For single devices use `get_device_bulk_measurements`.
+- **Notes**: The response is JSON; CSV is not offered. `minute` works only on blue'Log XM/XC with firmware 2.0 or higher. For single devices use `get_device_bulk_measurements`.
 
 ### `get_satellite_irradiance`
 
@@ -499,7 +499,7 @@ The server sends usage instructions to the client when it connects. Clients usua
 - Where IDs come from: `get_systems` for `systemKey`; `get_abbreviations`, `get_device_abbreviations` and `get_portfolio_abbreviations` for measurement IDs; `get_devices` for device IDs.
 - Call `get_current_time` before turning relative dates into `from` and `to`.
 - Compare systems with one `get_portfolio_measurements` call, not a loop over `get_measurements`.
-- Span limits per resolution, `minute` for device tools only, and the 24-hour rule for bulk and status requests, which can only be split.
+- Span limits per resolution, including `minute` for device and bulk tools, and the 24-hour rule for bulk and status requests, which can only be split.
 - PR and availability are VCOM calculations: use `source` `calculations`.
 - Values may be `null`. VCOM limits requests per day, so plan few, narrow calls.
 - Ticket write tools exist only when the operator enabled them.
@@ -520,7 +520,7 @@ An invalid argument, for example `month` `2026-13`, is rejected by the MCP layer
 
 VCOM limits requests per minute and per day, depending on the API plan. Every response carries the headers `X-RateLimit-Remaining-Minute`, `X-RateLimit-Reset-Minute`, `X-RateLimit-Remaining-Day` and `X-RateLimit-Reset-Day`.
 
-**Pacing.** All requests share one queue. A request starts at least `METEOCONTROL_MIN_INTERVAL_MS` (default 2000 ms) after the previous one started. Set the value for your plan. Recommended values:
+**Pacing.** API requests share one queue. A request starts at least `METEOCONTROL_MIN_INTERVAL_MS` (default 2000 ms) after the previous API request started. Login and token-refresh requests track OAuth rate-limit headers separately and do not use this setting. Set the value for your API plan. Recommended values:
 
 | Plan | Calls per minute | Calls per day | `METEOCONTROL_MIN_INTERVAL_MS` |
 |------|-----------------:|--------------:|-------------------------------:|
@@ -529,13 +529,13 @@ VCOM limits requests per minute and per day, depending on the API plan. Every re
 | API 100 000 (Premium) | 270 | 100,000 | 250 |
 | API 150 000 (Contact Sales) | 360 | 150,000 | 200 |
 
-**Minute window.** When a response reports `X-RateLimit-Remaining-Minute: 0`, no request starts before `X-RateLimit-Reset-Minute`. Requests that are already queued wait too. The wait is capped at 65 seconds. A 429 response is treated the same way, but the server waits for the minute reset only when `X-RateLimit-Reset-Minute` is present and in the future. Otherwise the normal backoff applies (see the retry policy below).
+**Minute window.** API and OAuth responses track separate minute windows. When an API response reports `X-RateLimit-Remaining-Minute: 0`, no API request starts before `X-RateLimit-Reset-Minute`. Requests already queued wait too. The wait is capped at 65 seconds. OAuth token requests wait on their own response headers, but have no fixed client-side interval. A 429 uses the relevant reset only when its header is present and in the future. Otherwise the normal API retry backoff applies; OAuth requests are not retried automatically.
 
 **Clock skew.** The wait for the minute and the day reset is measured against the `Date` header of the response: the server adds `reset - Date` to its own clock. If the response has no usable `Date` header, the server uses its own clock.
 
-**Daily quota.** When a 429 response reports `X-RateLimit-Remaining-Day: 0`, the request fails at once and is not retried. The tool returns `Error in <tool>: Daily API quota exhausted in <tool>. It resets at <time>.` The time is the value of `X-RateLimit-Reset-Day`. If the header is missing, the text is `It resets at the start of the next quota day.`
+**Daily quota.** When an API 429 reports `X-RateLimit-Remaining-Day: 0`, the request fails at once and is not retried. The tool returns `Error in <tool>: Daily API quota exhausted in <tool>. It resets at <time>.` The time is the value of `X-RateLimit-Reset-Day`. If the header is missing, the text is `It resets at the start of the next quota day.` OAuth daily quota is tracked separately and blocks token requests with `OAuth token quota exhausted.`
 
-**Quota block.** After such a 429, or after any response with `X-RateLimit-Remaining-Day: 0`, the server remembers the quota as used up until `X-RateLimit-Reset-Day`. If that header is missing or unreadable, it blocks for 60 seconds. The block never lasts longer than 24 hours, and a later response never shortens a block that is still running. While the block lasts, every tool call that needs the VCOM API fails at once with the same quota error and sends no request. Calls that the cache can answer still work.
+**Quota block.** After an API 429 with daily quota exhausted, or any API response with `X-RateLimit-Remaining-Day: 0`, the server blocks API requests until `X-RateLimit-Reset-Day`. If that header is missing or unreadable, it blocks for 60 seconds. The block never lasts longer than 24 hours, and a later response never shortens a running block. OAuth responses with daily quota exhausted block token requests separately. Cached calls can still work when no token request is needed.
 
 **Retry policy.** Each request is tried up to 3 times in total.
 
@@ -546,7 +546,7 @@ VCOM limits requests per minute and per day, depending on the API plan. Every re
 
 The wait before a retry is `1000 ms * 2^(attempt-1)` with plus or minus 25% jitter, at most 30 seconds. After a 429 with rate-limit headers, the retry waits for the minute reset instead. A response over the size limit is never retried.
 
-**Login.** The server logs in with the OAuth client documented by meteocontrol and keeps the access token. It renews the token with the refresh token before it expires (60 seconds margin). If a request gets a 401, the server fetches a new token (with the refresh token if it has one, otherwise with the password) and repeats the request once. If VCOM answers the password grant with HTTP 400 or 401, the server reports `Invalid MeteoControl username or password.` After this error, the server does not try to log in again for 60 seconds. Login requests are not paced by the queue.
+**Login.** The server logs in with the OAuth client documented by meteocontrol and keeps the access token. It renews the token with the refresh token before it expires (60 seconds margin). If a request gets a 401, the server fetches a new token (with the refresh token if it has one, otherwise with the password) and repeats the request once. The original response's rate-limit headers are processed before this replay. If VCOM answers the password grant with HTTP 400 or 401, the server reports `Invalid MeteoControl username or password.` After this error, the server does not try to log in again for 60 seconds. OAuth responses track their own minute and daily limits; the client does not enforce a fixed 10-per-minute interval. The login request uses the same timeout, response-size cap and disabled redirects as API requests.
 
 ## Cancellation
 
@@ -556,7 +556,7 @@ A cache load is shared by all callers of the same entry. If one caller cancels, 
 
 ## Cache
 
-The server caches some GET responses in memory. A cache entry holds only the HTTP status and the response data. It is shared by all callers, and parallel identical requests share one API call. Failed requests are not cached.
+The server caches some GET responses in memory. A cache entry holds only the HTTP status and the response data. It is shared by all callers, and parallel identical requests share one API call. Failed requests are not cached. Expired entries are removed when a new value is stored. The cache retains at most 500 entries; when full, it evicts the oldest retained entry.
 
 | Endpoint group | TTL |
 |----------------|-----|

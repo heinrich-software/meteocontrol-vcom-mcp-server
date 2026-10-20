@@ -190,13 +190,13 @@ To use a local build in a client, point it at `dist/index.js` and set `cwd` to t
 
 ### Smoke check (live API, read-only)
 
-`npm run smoke` builds the project and starts `dist/index.js` over stdio. It lists the tools and calls `get_current_time`, `get_systems`, `get_abbreviations` and `get_devices` (inverters, for the first system) and `get_ticket_causes`. It prints only the tool count and, for each call, a status and an item count. A 403 or 404 for an optional feature counts as "skipped", not as a failure. It never prints API data. It is not part of CI.
+`npm run smoke` builds the project and starts `dist/index.js` over stdio. It lists the tools, calls `get_current_time` and `get_systems`, then uses discovered IDs for system details, technical data, abbreviations, simulation, KPI targets, environmental savings, alarms, tickets and inverters. It uses returned ticket, device and abbreviation IDs for detail and measurement checks when available. It also checks portfolio abbreviations and measurements, and ticket causes. Calls to optional features that return 403 or 404 are marked `skipped`; skipped calls are not verified. Unexpected errors fail the check. The number of API requests varies with discovered records and optional calls. Each tool call can use one or more VCOM requests, so the smoke check consumes daily quota. It prints tool and result counts, call status and errors, but never API data or credentials. It performs read-only calls and is not part of CI.
 
 ```bash
 set -a; source .env; set +a; npm run smoke
 ```
 
-The script checks the environment variables before it starts the server and does not read `.env` itself. It exits with code 1 if a required variable is missing or if a call fails.
+The script checks `METEOCONTROL_API_KEY`, `METEOCONTROL_USERNAME` and `METEOCONTROL_PASSWORD` before it starts the server. It does not read `.env` itself; export these variables in the shell first. It exits with code 1 if a required variable is missing or if any required call or unexpected optional-call error fails.
 
 ## Contributing
 

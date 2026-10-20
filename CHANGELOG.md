@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.1.0] - 2026-10-19
 
 ### Added
-- Device tools for all 8 device types (`inverters`, `sensors`, `meters`, `statuses`, `stringboxes`, `trackers`, `batteries`, `power-plant-controllers`): `get_devices` (list, or one device with `deviceId`), `get_device_abbreviations`, `get_device_measurements` (up to 10 devices and 5 abbreviations) and `get_device_bulk_measurements` (at most 24 hours). Device tools also accept the `minute` resolution (1 day span, blue'Log XM/XC with firmware 2.0 or higher). Status devices allow 24 hours and no resolution.
+- Device tools for all 8 device types (`inverters`, `sensors`, `meters`, `statuses`, `stringboxes`, `trackers`, `batteries`, `power-plant-controllers`): `get_devices` (list, or one device with `deviceId`), `get_device_abbreviations`, `get_device_measurements` (up to 10 devices and 5 abbreviations) and `get_device_bulk_measurements` (at most 24 hours). Device measurement tools also accept the `minute` resolution (1 day span, blue'Log XM/XC with firmware 2.0 or higher). System and device bulk tools accept `minute` too, with the same logger/firmware restriction and a maximum 24-hour range. Status devices allow 24 hours and no resolution.
 - Analytics tools: `get_simulation` (expected, min and max yield), `get_inverter_pr` (performance ratio per inverter), `get_kpi_targets` (monthly PR or availability targets), `get_environmental_savings` (CO2 or tree equivalents) and `get_yield_projection` (long-term specific energy yield per month).
 - Portfolio tools: `get_portfolio_abbreviations` and `get_portfolio_measurements` (all systems in one call, grouped by `systemKey`).
 - Alarm tools: `get_alarms` (filters for system, status, severity, type, component, ticket and `createdAt`, `lastChangedAt`, `startedAt` ranges; returns at most the 1000 most recently updated alarms) and `get_alarm`.
@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - A later response can no longer shorten a daily quota block that is still running: the block only grows, up to its limit of 24 hours.
+- The system bulk measurement tool accepts the documented `minute` resolution, limited to one day and supported blue'Log firmware.
+- Expired cache entries are removed on writes, and the cache retains at most 500 entries.
+- The login request now uses the configured response-size limits and does not follow redirects.
+- The request smoke check now covers the expanded read-only calls and fails on unexpected errors from optional features.
 
 ## [1.0.0] - 2026-10-19
 

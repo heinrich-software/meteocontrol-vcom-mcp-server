@@ -108,7 +108,7 @@ graph TD
 
 ## HttpSession
 
-`src/api/HttpSession.ts` owns everything that exists once per process: the Axios instance, the OAuth tokens, the throttle, the retry policy and the cache. The Axios instance sets `X-API-KEY`, the timeout (30 seconds) and `maxContentLength` / `maxBodyLength` (20,000,000 bytes).
+`src/api/HttpSession.ts` owns everything that exists once per process: the Axios instance, the OAuth tokens, the throttle, the retry policy and the cache. The Axios instance sets `X-API-KEY`, the timeout (30 seconds), `maxContentLength` / `maxBodyLength` (20,000,000 bytes) and `maxRedirects: 0`. The separate OAuth login request applies the same timeout, size limits and redirect policy.
 
 ### Authentication
 
@@ -139,12 +139,12 @@ sequenceDiagram
 - A token is usable until 60 seconds before `expires_in` has passed. Then the session tries the refresh token first. If VCOM rejects it (400 or 401), the session discards it and logs in with the password. This also applies when a request gets a 401 and a refresh token exists: the session refreshes first and uses the password only if the refresh fails.
 - Concurrent callers share one in-flight token request (single-flight), so parallel tool calls cause one login.
 - An HTTP 400 or 401 on the password grant throws `Invalid MeteoControl username or password.` and starts a 60-second cooldown. During the cooldown the same error is thrown without a request, so repeated tool calls with wrong credentials do not send repeated login requests.
-- On a 401 for any other request, the session clears the token (only if it is the token that request used), fetches a new one and repeats the request once.
-- Login requests are sent directly, not through the throttle.
+- On a 401 for an API request, the response interceptor first records its API quota and rate-limit headers. It then clears the token only if it is the token that request used, fetches a new one and repeats the request once.
+- Login requests are not paced by the API queue. OAuth responses have separate minute and daily quota state; a reported minute reset delays the next OAuth request. The client does not impose a fixed OAuth request interval.
 
 ### Throttle
 
-Requests use a "next available slot" queue. `throttle()` reserves a start time of `max(now, lastRequestTime + minInterval, rateLimitedUntil)` and sleeps until then. Parallel callers get consecutive slots, so requests overlap in time but start at least `minInterval` apart. The default interval is 2000 ms and is set with `METEOCONTROL_MIN_INTERVAL_MS`.
+API requests use a "next available slot" queue. `throttle()` reserves a start time of `max(now, lastRequestTime + minInterval, rateLimitedUntil)` and sleeps until then. Parallel callers get consecutive slots, so requests overlap in time but start at least `minInterval` apart. The default interval is 2000 ms and is set with `METEOCONTROL_MIN_INTERVAL_MS`. OAuth requests use separate rate-limit state and do not reserve slots in this API queue.
 
 ### Rate-limit headers
 
@@ -200,7 +200,7 @@ sequenceDiagram
 
 ### Cache
 
-`src/api/TtlCache.ts` stores GET responses in a `Map` with an expiry time per entry.
+`src/api/TtlCache.ts` stores GET responses in a `Map` with an expiry time per entry. It removes expired entries when a value is stored and retains at most 500 entries. When full, it evicts the oldest retained entry.
 
 - The cached value is an `ApiResponse`: the HTTP status and the response data. Headers, the request and the Axios config are not kept.
 
