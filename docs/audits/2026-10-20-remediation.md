@@ -5,7 +5,7 @@ Status: fixes are implemented in this branch. Independent review is pending.
 
 | ID | Priority | Finding | Remediation and evidence | Status |
 |---|---|---|---|---|
-| SEC-1 | P1 | A cancelled write could continue after waiting for authentication. | Dispatch checks cancellation again after authentication and before sending. Hardening commits: `2975787`, `43fd15a`. | Fixed; independent review pending |
+| SEC-1 | P1 | A cancelled write could continue after waiting for authentication. | Dispatch checks cancellation again after authentication and before sending. The adapter preserves `_dispatchSignal` on Axios error config and replay while omitting native `signal` for writes. Local HTTP regression proves one hit and `AbortError` for POST/PATCH. | R1 implementation resolved; parent verification pending |
 | SEC-2 | P2 | Requests that waited for login could start too close together. | API throttle now reserves the dispatch slot after authentication. Hardening commit: `43fd15a`. | Fixed; independent review pending |
 | SEC-3 | P2 | A 401 replay could lose rate-limit headers from the first response. | Response handling records quota and minute headers before the authentication replay. Hardening commit: `43fd15a`. | Fixed; independent review pending |
 | SEC-4 | P2 | Redirects could forward API or OAuth credentials. | API and login Axios requests disable redirects with `maxRedirects: 0`. | Fixed; docs now state the limit |
@@ -39,3 +39,11 @@ Status: fixes are implemented in this branch. Independent review is pending.
 - `npm audit` and `npm audit --omit=dev`: zero findings. Logs: `/tmp/vcom-reaudit-fixed-audit-full.log`, `/tmp/vcom-reaudit-fixed-audit-prod.log`.
 - Functional offline check: `minute` reaches the API client and a 25-hour span is rejected. js-yaml 4.3.2 CLI `--version`, `--help`, YAML/JSON conversions, legacy `-j`, invalid YAML and invalid arguments pass. The NYC loader reads a YAML fixture. Log: `/tmp/vcom-reaudit-fixed-functional.log`; loader check: `/tmp/vcom-reaudit-fixed-dependency-check.log`.
 - The original audit helper assumed a nested js-yaml path. npm deduplicated the compatible 4.3.2 package to the project root. The helper passed after updating its temporary path assumption; no repository test was weakened.
+
+## R1 replay cancellation fix
+
+- Preserved `_dispatchSignal` in the adapter config so Axios errors and 401 replay retain the caller's abort signal. The write adapter still removes only native Axios `signal` and checks the local signal synchronously before dispatch.
+- Added real local HTTP POST/PATCH regressions with the production wrapper active. Both assert one API hit and `AbortError` when abort occurs during delayed 401 reauthentication.
+- The supplied desired-assertions helper and final boundary helper pass. Red baseline: `/tmp/vcom-replay-fixed-red-http.log`; green HTTP: `/tmp/vcom-replay-fixed-http.log`; boundary: `/tmp/vcom-replay-fixed-boundaries.log`.
+- Full gates pass: typecheck, lint, format check, 19 suites / 585 tests, build, and seven smoke-script tests. Logs: `/tmp/vcom-replay-fixed-typecheck.log`, `/tmp/vcom-replay-fixed-lint.log`, `/tmp/vcom-replay-fixed-format.log`, `/tmp/vcom-replay-fixed-test-ci.log`, `/tmp/vcom-replay-fixed-build.log`, `/tmp/vcom-replay-fixed-smoke-script.log`.
+- Status: R1 implementation resolved; parent verification pending.

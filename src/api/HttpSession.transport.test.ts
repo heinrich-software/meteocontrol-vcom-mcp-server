@@ -255,6 +255,56 @@ describe("HttpSession real Axios transport boundary", () => {
     expect(writes).toBe(1);
   });
 
+  it.each(["post", "patch"] as const)(
+    "does not send a real %s again after abort during 401 reauthentication",
+    async (method) => {
+      let tokenCalls = 0;
+      let releaseReauth!: () => void;
+      let reauthStarted!: () => void;
+      const reauthStartedPromise = new Promise<void>((resolve) => (reauthStarted = resolve));
+      const hits: string[] = [];
+      const server = http.createServer((request, response_) => {
+        hits.push(request.method ?? "");
+        if (hits.length === 1) {
+          response_.writeHead(401);
+          response_.end("{}");
+          return;
+        }
+        response_.end("{}");
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/tickets`;
+      axios.defaults.adapter = async (request) => {
+        if (request.url?.endsWith("/login")) {
+          tokenCalls++;
+          if (tokenCalls === 1) return response(request, { access_token: "first-token" });
+          reauthStarted();
+          return new Promise((resolve) => {
+            releaseReauth = () => resolve(response(request, { access_token: "second-token" }));
+          });
+        }
+        const adapter = axios.getAdapter("http");
+        return adapter({ ...request, url: serverUrl, baseURL: undefined, proxy: false });
+      };
+
+      const session = new HttpSession("fixture-key", config);
+      const controller = new AbortController();
+      try {
+        const pending = session[method]("/tickets", {}, { signal: controller.signal });
+        await reauthStartedPromise;
+        controller.abort();
+        releaseReauth();
+        await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+        expect(tokenCalls).toBe(2);
+        expect(hits).toEqual([method.toUpperCase()]);
+      } finally {
+        await new Promise<void>((resolve, reject) =>
+          server.close((error) => (error ? reject(error) : resolve()))
+        );
+      }
+    }
+  );
+
   it("spaces actual dispatches after a shared delayed login", async () => {
     let loginCalls = 0;
     let releaseLogin!: () => void;

@@ -145,10 +145,11 @@ export class HttpSession {
       const adapter = axios.getAdapter(this.client.defaults.adapter ?? axios.defaults.adapter);
       this.client.defaults.adapter = (requestConfig) => {
         const dispatchConfig = requestConfig as RetryableRequestConfig;
-        const { _dispatchSignal, ...transportConfig } = dispatchConfig;
+        const transportConfig = { ...dispatchConfig };
         const method = String(requestConfig.method).toLowerCase();
         const write = method === "post" || method === "patch";
-        const localSignal = _dispatchSignal ?? (requestConfig.signal as AbortSignal | undefined);
+        const localSignal =
+          dispatchConfig._dispatchSignal ?? (requestConfig.signal as AbortSignal | undefined);
         if (write) {
           try {
             throwIfAborted(localSignal);
