@@ -649,7 +649,7 @@ describe("HttpSession", () => {
         const session = createSession({ minInterval: 0 });
         const controller = new AbortController();
         const request = session[method]("/tickets", { x: 1 }, { signal: controller.signal });
-        for (let turn = 0; turn < 5 && !instance[method].mock.calls.length; turn++) {
+        for (let turn = 0; turn < 12 && !instance[method].mock.calls.length; turn++) {
           await Promise.resolve();
         }
         expect(instance[method]).toHaveBeenCalledTimes(1);
@@ -657,7 +657,11 @@ describe("HttpSession", () => {
         controller.abort();
         resolveWrite({ data: { ok: true } });
         await expect(request).resolves.toMatchObject({ data: { ok: true } });
-        expect(instance[method]).toHaveBeenCalledWith("/tickets", { x: 1 });
+        expect(instance[method]).toHaveBeenCalledWith(
+          "/tickets",
+          { x: 1 },
+          { _dispatchSignal: controller.signal, _dispatchReady: true }
+        );
       }
     );
 
@@ -711,9 +715,21 @@ describe("HttpSession", () => {
       await session.post("/b", { x: 1 }, { signal });
       await session.patch("/c", { y: 2 }, { signal });
 
-      expect(instance.get).toHaveBeenCalledWith("/a", { params: { p: 1 }, signal });
-      expect(instance.post).toHaveBeenCalledWith("/b", { x: 1 });
-      expect(instance.patch).toHaveBeenCalledWith("/c", { y: 2 });
+      expect(instance.get).toHaveBeenCalledWith("/a", {
+        params: { p: 1 },
+        signal,
+        _dispatchReady: true
+      });
+      expect(instance.post).toHaveBeenCalledWith(
+        "/b",
+        { x: 1 },
+        { _dispatchSignal: signal, _dispatchReady: true }
+      );
+      expect(instance.patch).toHaveBeenCalledWith(
+        "/c",
+        { y: 2 },
+        { _dispatchSignal: signal, _dispatchReady: true }
+      );
     });
 
     it("an aborted axios request is not retried", async () => {
@@ -746,7 +762,11 @@ describe("HttpSession", () => {
       await aAssertion;
 
       expect(instance.get).toHaveBeenCalledTimes(1);
-      expect(instance.get).toHaveBeenCalledWith("/systems", { params: {}, signal: undefined });
+      expect(instance.get).toHaveBeenCalledWith("/systems", {
+        params: {},
+        signal: undefined,
+        _dispatchReady: true
+      });
       resolveLoad({ status: 200, data: { ok: true } });
       await expect(b).resolves.toEqual({ status: 200, data: { ok: true } });
 
