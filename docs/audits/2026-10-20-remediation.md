@@ -47,3 +47,12 @@ Status: fixes are implemented in this branch. Independent review is pending.
 - The supplied desired-assertions helper and final boundary helper pass. Red baseline: `/tmp/vcom-replay-fixed-red-http.log`; green HTTP: `/tmp/vcom-replay-fixed-http.log`; boundary: `/tmp/vcom-replay-fixed-boundaries.log`.
 - Full gates pass: typecheck, lint, format check, 19 suites / 585 tests, build, and seven smoke-script tests. Logs: `/tmp/vcom-replay-fixed-typecheck.log`, `/tmp/vcom-replay-fixed-lint.log`, `/tmp/vcom-replay-fixed-format.log`, `/tmp/vcom-replay-fixed-test-ci.log`, `/tmp/vcom-replay-fixed-build.log`, `/tmp/vcom-replay-fixed-smoke-script.log`.
 - Status: R1 implementation resolved; parent verification pending.
+
+## Final acceptance — 2026-10-20
+
+- Reviewed product commit: `0ed98e7`. All ten original findings and subsequent RA/R1 findings are closed in the offline audit scope. Earlier pending/with-fixes entries above are historical.
+- Independent reviewer accepted the other fixes; the parent inspected the final signal-preservation diff and reran the reviewer's unchanged desired-assertion HTTP and boundary scripts. Both exited 0.
+- POST and PATCH each hit the local HTTP server exactly once and return AbortError when cancelled during 401 reauthentication. No replay occurs. After-send writes still complete. Microtask cancellation, OAuth isolation, credential cooldown and refresh fallback checks pass.
+- Evidence: `/tmp/vcom-parent-final-http.log`, `/tmp/vcom-parent-final-boundaries.log`; reviewer findings: `/tmp/vcom-reaudit-final-2026-10-20.md`.
+- Full verification: 19 suites / 585 tests; seven offline smoke tests; typecheck, lint, formatting and build pass. Full and production dependency audits report zero findings on the checked dependency tree.
+- This is offline acceptance, not live VCOM production verification. Live smoke, merge and publication remain separate outstanding steps.
