@@ -42,7 +42,6 @@ export function registerMeasurementTools(
 ): void {
   const { client, ensureCredentials, withAuditLog, handleApiError, rangeError } = ctx;
 
-  // Tool: get_abbreviations
   server.registerTool(
     "get_abbreviations",
     {
@@ -71,7 +70,6 @@ export function registerMeasurementTools(
     }
   );
 
-  // Tool: get_measurements
   server.registerTool(
     "get_measurements",
     {
@@ -138,7 +136,6 @@ export function registerMeasurementTools(
     }
   );
 
-  // Tool: get_bulk_measurements
   server.registerTool(
     "get_bulk_measurements",
     {
@@ -191,7 +188,6 @@ export function registerMeasurementTools(
     }
   );
 
-  // Tool: get_satellite_irradiance
   server.registerTool(
     "get_satellite_irradiance",
     {
@@ -237,7 +233,6 @@ export function registerMeasurementTools(
     }
   );
 
-  // Tool: get_forecast
   server.registerTool(
     "get_forecast",
     {

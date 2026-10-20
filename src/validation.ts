@@ -34,7 +34,6 @@ function isCalendarValid(value: string): boolean {
   return !Number.isNaN(Date.parse(normalizeDate(value)));
 }
 
-// Accepts YYYY-MM-DD or ISO 8601, with calendar validation
 export const dateSchema = z.string().refine(isCalendarValid, {
   message: "Date must be a valid calendar date in YYYY-MM-DD or ISO 8601 format"
 });
@@ -265,7 +264,6 @@ export function spanError(
 const FORECAST_MAX_SPAN: SpanLimit = { ms: 31 * DAY_MS, label: "1 month" };
 const FORECAST_MAX_FUTURE_MS = 96 * 3_600_000;
 
-/** Returns an error message if only one of `from` and `to` is given, otherwise null. */
 export function pairError(from?: string, to?: string): string | null {
   if ((from === undefined) === (to === undefined)) return null;
   return "Provide both from and to, or neither.";

@@ -13,7 +13,6 @@ export function registerSystemTools(
 ): void {
   const { client, ensureCredentials, withAuditLog, handleApiError, rangeError } = ctx;
 
-  // Tool: get_systems
   server.registerTool(
     "get_systems",
     {
@@ -38,7 +37,6 @@ export function registerSystemTools(
     }
   );
 
-  // Tool: get_system_details
   server.registerTool(
     "get_system_details",
     {
@@ -65,7 +63,6 @@ export function registerSystemTools(
     }
   );
 
-  // Tool: get_technical_data
   server.registerTool(
     "get_technical_data",
     {
@@ -92,7 +89,6 @@ export function registerSystemTools(
     }
   );
 
-  // Tool: get_last_data_input
   server.registerTool(
     "get_last_data_input",
     {
@@ -119,7 +115,6 @@ export function registerSystemTools(
     }
   );
 
-  // Tool: get_virtual_meters
   server.registerTool(
     "get_virtual_meters",
     {
@@ -146,7 +141,6 @@ export function registerSystemTools(
     }
   );
 
-  // Tool: get_virtual_meter_readings
   server.registerTool(
     "get_virtual_meter_readings",
     {

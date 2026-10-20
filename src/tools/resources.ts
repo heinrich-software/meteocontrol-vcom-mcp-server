@@ -7,7 +7,6 @@ import type { ToolContext } from "./shared";
 export function registerResources(server: McpServer, ctx: ToolContext): void {
   const { client, logger, ensureCredentials } = ctx;
 
-  // Resource: vcom://systems
   server.resource("systems", "vcom://systems", async (uri: { href: string }, extra) => {
     const configError = ensureCredentials();
     if (configError) {
@@ -60,7 +59,6 @@ export function registerResources(server: McpServer, ctx: ToolContext): void {
     }
   });
 
-  // Resource: vcom://systems/{systemKey}/technical-data
   server.resource(
     "technical-data",
     new ResourceTemplate("vcom://systems/{systemKey}/technical-data", { list: undefined }),

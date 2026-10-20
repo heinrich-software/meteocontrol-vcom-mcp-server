@@ -10,7 +10,6 @@ export function registerUtilityTools(
 ): void {
   const { withAuditLog } = ctx;
 
-  // Tool: get_current_time
   server.registerTool(
     "get_current_time",
     {

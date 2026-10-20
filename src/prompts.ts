@@ -31,7 +31,6 @@ const monthSchema = z
   .regex(MONTH_PATTERN, "month must use the format YYYY-MM, for example 2026-03.")
   .describe("Calendar month in YYYY-MM format, for example 2026-03.");
 
-/** Returns the first and last day (YYYY-MM-DD) of a validated `YYYY-MM` month. */
 function monthBounds(month: string): { first: string; last: string } {
   const [year, monthNumber] = month.split("-").map(Number);
   const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();

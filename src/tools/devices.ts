@@ -36,7 +36,6 @@ type RangeCheck = (
   to?: string
 ) => ToolErrorResult | null;
 
-/** Checks resolution, range and span before any request; returns the first error. */
 function deviceRangeError(
   rangeError: RangeCheck,
   input: { deviceType: string; from: string; to: string; resolution?: string; bulk: boolean }

@@ -58,7 +58,6 @@ export function registerTicketTools(
 ): void {
   const { client, ensureCredentials, withAuditLog, handleApiError, rangeError } = ctx;
 
-  // Tool: get_tickets
   server.registerTool(
     "get_tickets",
     {
@@ -112,7 +111,6 @@ export function registerTicketTools(
   );
 
   if (options.enableWriteTools) {
-    // Tool: create_ticket
     server.registerTool(
       "create_ticket",
       {
@@ -154,7 +152,6 @@ export function registerTicketTools(
       }
     );
 
-    // Tool: update_ticket
     server.registerTool(
       "update_ticket",
       {

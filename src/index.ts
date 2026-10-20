@@ -8,9 +8,6 @@ import { VERSION } from "./version";
 import path from "path";
 import dotenv from "dotenv";
 
-// Load environment variables from .env file
-// We calculate the path to the .env file relative to this file
-// to ensure it works whether running from src/ (ts-node) or dist/ (node)
 const envPath = path.resolve(__dirname, "../.env");
 dotenv.config({ path: envPath });
 
