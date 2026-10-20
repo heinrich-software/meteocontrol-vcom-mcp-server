@@ -29,7 +29,9 @@ export function firstDeviceId(result) {
 
 export function firstAbbreviation(result) {
   const first = resultItems(result)[0];
-  return typeof first === "string" ? first : first?.abbreviation ?? first?.id;
+  return typeof first === "string"
+    ? first
+    : first?.abbreviationId ?? first?.abbreviation ?? first?.id;
 }
 
 export function firstTicketId(result) {

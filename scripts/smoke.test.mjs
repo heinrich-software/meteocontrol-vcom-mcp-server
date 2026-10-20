@@ -28,6 +28,33 @@ test("smoke counts records and recognizes only optional 403/404 text", () => {
   assert.equal(isOptionalUnavailable("Network error"), false);
 });
 
+test("runner uses abbreviationId records for portfolio measurement discovery", async () => {
+  const calls = [];
+  const client = {
+    async listTools() {
+      return { tools: [] };
+    },
+    async callTool(call) {
+      calls.push(call);
+      if (call.name === "get_portfolio_abbreviations") {
+        return result([{ abbreviationId: "E_Z_EVU" }]);
+      }
+      return result([]);
+    },
+    async close() {}
+  };
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    assert.equal(await runSmoke({ client }), false);
+    const measurements = calls.find((call) => call.name === "get_portfolio_measurements");
+    assert.ok(measurements, "discovered portfolio abbreviation must reach measurements");
+    assert.deepEqual(measurements.arguments.abbreviations, ["E_Z_EVU"]);
+  } finally {
+    console.log = originalLog;
+  }
+});
+
 test("runner executes with an injected offline MCP client and fails mandatory calls", async () => {
   const calls = [];
   const client = {
