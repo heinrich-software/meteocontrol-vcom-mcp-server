@@ -144,7 +144,7 @@ export function registerMeasurementTools(
     {
       title: "Get bulk measurements",
       description:
-        "Get bulk measurements of a system for a time range, grouped by timestamp, optionally filtered by abbreviations and devices. Get systemKey from get_systems, abbreviations from get_abbreviations and device IDs from get_devices. The time range is at most 24 hours; at most 20 abbreviations and 50 device IDs.",
+        "Get bulk measurements of a system for a time range, grouped by timestamp, optionally filtered by abbreviations and devices. Get systemKey from get_systems, abbreviations from get_abbreviations and device IDs from get_devices. The time range is at most 24 hours; at most 20 abbreviations and 50 device IDs. The minute resolution is supported only for blue'Log XM/XC devices with firmware 2.0 or newer.",
       inputSchema: {
         systemKey: systemKeySchema,
         from: dateSchema.describe("Start date/time in YYYY-MM-DD or ISO 8601 format."),
@@ -153,7 +153,9 @@ export function registerMeasurementTools(
         ),
         resolution: bulkResolutionSchema
           .optional()
-          .describe("Data resolution, defaults to interval."),
+          .describe(
+            "Data resolution, defaults to interval. Minute resolution requires a blue'Log XM/XC with firmware 2.0 or newer."
+          ),
         abbreviations: z
           .array(abbreviationSchema)
           .min(1)

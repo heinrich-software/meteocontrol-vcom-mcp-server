@@ -155,6 +155,7 @@ export const forecastResolutionSchema = z.enum(["fifteen-minutes", "thirty-minut
 export const forecastCategorySchema = z.enum(["dayAhead", "intraday", "intradayOptimized"]);
 
 export const bulkResolutionSchema = z.enum([
+  "minute",
   "interval",
   "fifteen-minutes",
   "thirty-minutes",

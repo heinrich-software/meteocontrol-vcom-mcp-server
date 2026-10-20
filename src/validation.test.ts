@@ -155,7 +155,8 @@ describe("resolution schemas", () => {
     [measurementResolutionSchema, "fifteen-minutes"],
     [measurementResolutionSchema, "year"],
     [satelliteResolutionSchema, "hour"],
-    [bulkResolutionSchema, "thirty-minutes"]
+    [bulkResolutionSchema, "thirty-minutes"],
+    [bulkResolutionSchema, "minute"]
   ])("accepts %#", (schema, value) => {
     expect(schema.safeParse(value).success).toBe(true);
   });
