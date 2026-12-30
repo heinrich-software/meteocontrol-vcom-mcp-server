@@ -252,7 +252,7 @@ An invalid value for `LOG_LEVEL`, `ENABLE_AUDIT_LOG`, `METEOCONTROL_ENABLE_WRITE
 With `npx -y meteocontrol-vcom-mcp-server`, `npx` fetches the package when the client starts the server. To avoid automatic upgrades, pin the version:
 
 ```json
-"args": ["-y", "meteocontrol-vcom-mcp-server@1.1.2"]
+"args": ["-y", "meteocontrol-vcom-mcp-server@1.1.3"]
 ```
 
 ## Step 4: Check that it works

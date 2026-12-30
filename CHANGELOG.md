@@ -7,11 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-30
+
+### Security
+- Reduced total production dependencies (direct + transitive) from 103 packages to 4 (`@modelcontextprotocol/server`, `@modelcontextprotocol/core`, `@opentelemetry/api`, `zod`), removing `express`, `hono`, `qs`, `object-inspect`, `ajv`, `cross-spawn`, `axios` and `dotenv` from the published runtime tree.
+
 ### Changed
 - Migrated from `@modelcontextprotocol/sdk` v1 to modular `@modelcontextprotocol/server@2.6.0` (with `@modelcontextprotocol/client@2.6.0` as devDependency only).
 - Replaced `axios` with Node.js native `fetch` in `HttpSession`, enforcing streaming response-byte limits (`ReadableStream`), `redirect: "manual"`, SSRF path guards and secret-free `HttpError` objects.
 - Replaced `dotenv` with a zero-dependency `.env` loader (`src/utils/envFile.ts`).
-- Reduced total production dependencies (direct + transitive) from 103 packages to 4 (`@modelcontextprotocol/server`, `@modelcontextprotocol/core`, `@opentelemetry/api`, `zod`), removing `express`, `hono`, `qs`, `object-inspect`, `ajv`, `cross-spawn`, `axios` and `dotenv` from the published runtime tree.
 - Added a `Contributors` section in `README.md` and `contributors` metadata in `package.json` for AlpFrost AI and Privabo GmbH.
 
 ## [1.1.2] - 2026-12-30
