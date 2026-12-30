@@ -1,6 +1,6 @@
 {
   "name": "meteocontrol-vcom-mcp-server",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "MCP server for meteocontrol VCOM Cloud API — query solar/PV systems, devices, measurements, analytics, portfolios, alarms, forecasts, and tickets",
   "license": "MIT",
   "author": "Eugen Heinrich",
@@ -14,7 +14,7 @@
   },
   "mcpName": "io.github.heinrich-software/meteocontrol-vcom-mcp-server",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "publishConfig": {
     "access": "public",
@@ -54,7 +54,7 @@
     "prepare": "husky",
     "check": "npm run typecheck && npm run lint && npm run test",
     "smoke": "npm run build && node scripts/smoke.mjs",
-    "prepublishOnly": "npm run check && npm run build"
+    "prepublishOnly": "npm audit --omit=dev --audit-level=high && npm run check && npm run build"
   },
   "lint-staged": {
     "*.ts": [
@@ -63,26 +63,28 @@
     ]
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.1",
-    "axios": "^1.20.0",
-    "dotenv": "^16.4.5",
-    "zod": "^4.3.5"
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "axios": "1.23.0",
+    "dotenv": "18.0.9",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/jest": "^30.0.0",
-    "@typescript-eslint/eslint-plugin": "^8.52.0",
-    "@typescript-eslint/parser": "^8.52.0",
-    "eslint": "^9.39.2",
-    "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-prettier": "^5.5.4",
-    "husky": "^9.1.7",
-    "jest": "^30.5.2",
-    "lint-staged": "^16.2.7",
-    "prettier": "^3.7.4",
-    "ts-jest": "^29.4.15",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.5.4",
-    "typescript-eslint": "^8.52.0"
+    "@eslint/js": "10.0.1",
+    "@types/jest": "30.0.0",
+    "@types/node": "22.20.5",
+    "@typescript-eslint/eslint-plugin": "8.72.1",
+    "@typescript-eslint/parser": "8.72.1",
+    "eslint": "10.13.0",
+    "eslint-config-prettier": "10.1.8",
+    "eslint-plugin-prettier": "5.5.7",
+    "husky": "9.1.7",
+    "jest": "30.5.2",
+    "lint-staged": "17.6.0",
+    "prettier": "3.9.10",
+    "ts-jest": "29.4.15",
+    "ts-node": "10.9.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.1"
   },
   "overrides": {
     "argparse": "^2.0.1",

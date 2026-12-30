@@ -50,6 +50,19 @@ describe("loadConfig", () => {
 
   it("disables audit logging only for the literal string false", () => {
     expect(loadConfig({ ENABLE_AUDIT_LOG: "false" }).enableAudit).toBe(false);
+    expect(loadConfig({ ENABLE_AUDIT_LOG: "false" }).warnings).toEqual([]);
+    expect(loadConfig({ ENABLE_AUDIT_LOG: "true" }).enableAudit).toBe(true);
+    expect(loadConfig({ ENABLE_AUDIT_LOG: "true" }).warnings).toEqual([]);
+  });
+
+  it("warns about a malformed ENABLE_AUDIT_LOG and keeps audit logging enabled", () => {
+    for (const value of ["0", "FALSE", "no"]) {
+      const { enableAudit, warnings } = loadConfig({ ENABLE_AUDIT_LOG: value });
+      expect(enableAudit).toBe(true);
+      expect(warnings).toEqual([
+        'ENABLE_AUDIT_LOG must be exactly "true" or "false". Audit logging stays enabled.'
+      ]);
+    }
   });
 
   it("returns no warnings for a clean env", () => {

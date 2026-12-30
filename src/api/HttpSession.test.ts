@@ -99,15 +99,29 @@ describe("HttpSession", () => {
       expect(instance.get).toHaveBeenCalledTimes(1);
     });
 
-    it("patch follows the get retry rules", async () => {
+    it("patch retries on 429 but not on 503 or network errors", async () => {
       instance.patch
-        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 503 } })
+        .mockRejectedValueOnce({ isAxiosError: true, response: { status: 429 } })
         .mockResolvedValueOnce({ data: { ok: true } });
 
-      const result = await createSession().patch("/tickets/1", {});
+      const result = await createSession({ maxRetries: 3 }).patch("/tickets/1", {});
 
       expect(instance.patch).toHaveBeenCalledTimes(2);
       expect(result.data).toEqual({ ok: true });
+
+      const serverError = { isAxiosError: true, response: { status: 503 } };
+      instance.patch.mockRejectedValue(serverError);
+      await expect(createSession({ maxRetries: 3 }).patch("/tickets/1", {})).rejects.toEqual(
+        serverError
+      );
+      expect(instance.patch).toHaveBeenCalledTimes(3);
+
+      const networkError = { isAxiosError: true, message: "ECONNRESET" };
+      instance.patch.mockRejectedValue(networkError);
+      await expect(createSession({ maxRetries: 3 }).patch("/tickets/1", {})).rejects.toEqual(
+        networkError
+      );
+      expect(instance.patch).toHaveBeenCalledTimes(4);
     });
   });
 
@@ -386,7 +400,7 @@ describe("HttpSession", () => {
       await expect(authenticate()).rejects.toMatchObject({
         name: "OAuthRequestError",
         message: "MeteoControl OAuth request failed.",
-        originalCause: serverError
+        status: 503
       });
       await authenticate();
 
@@ -485,20 +499,51 @@ describe("HttpSession", () => {
     });
 
     it.each([
-      ["network error", { isAxiosError: true }],
-      ["server error", { isAxiosError: true, response: { status: 503 } }]
-    ])("%s on login does not start the cooldown", async (_name, error) => {
+      ["network error", { isAxiosError: true }, undefined],
+      ["server error", { isAxiosError: true, response: { status: 503 } }, 503]
+    ])("%s on login does not start the cooldown", async (_name, error, expectedStatus) => {
       mockedAxios.post.mockRejectedValueOnce(error);
       createSession();
 
       await expect(authenticate()).rejects.toMatchObject({
         name: "OAuthRequestError",
         message: "MeteoControl OAuth request failed.",
-        originalCause: error
+        status: expectedStatus
       });
       await authenticate();
 
       expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+    });
+
+    it("strips raw Axios config and credentials from OAuth error causes", async () => {
+      const rawAxiosError = Object.assign(new Error("Request failed with status code 401"), {
+        isAxiosError: true,
+        code: "ERR_BAD_REQUEST",
+        response: { status: 401 },
+        config: {
+          headers: { "X-API-KEY": "super-secret-key" },
+          data: new URLSearchParams({ password: "super-secret-password" })
+        }
+      });
+      mockedAxios.post.mockRejectedValueOnce(rawAxiosError);
+      createSession();
+
+      let caught: unknown;
+      try {
+        await authenticate();
+      } catch (err) {
+        caught = err;
+      }
+
+      const outer = caught as Error & { cause?: Error & { cause?: unknown; status?: number } };
+      expect(outer.message).toBe("Invalid MeteoControl username or password.");
+      expect(outer.cause?.name).toBe("OAuthRequestError");
+      expect(outer.cause?.status).toBe(401);
+      const inner = outer.cause?.cause as Record<string, unknown>;
+      expect(inner).toBeInstanceOf(Error);
+      expect(inner).not.toHaveProperty("config");
+      expect(JSON.stringify(outer.cause)).not.toContain("super-secret");
+      expect(JSON.stringify(inner)).not.toContain("super-secret");
     });
 
     it("a successful login ends the cooldown", async () => {
@@ -657,7 +702,7 @@ describe("HttpSession", () => {
         const session = createSession({ minInterval: 0 });
         const controller = new AbortController();
         const request = session[method]("/tickets", { x: 1 }, { signal: controller.signal });
-        for (let turn = 0; turn < 12 && !instance[method].mock.calls.length; turn++) {
+        for (let turn = 0; turn < 25 && !instance[method].mock.calls.length; turn++) {
           await Promise.resolve();
         }
         expect(instance[method]).toHaveBeenCalledTimes(1);
@@ -1306,6 +1351,60 @@ describe("HttpSession", () => {
         await session.get("/systems", {}, ttl);
 
         expect(instance.get).toHaveBeenCalledTimes(2);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("abort during pending authentication rejects immediately without blocking other callers", async () => {
+      let resolveLogin!: (value: unknown) => void;
+      mockedAxios.post.mockReturnValue(
+        new Promise((resolve) => {
+          resolveLogin = resolve;
+        })
+      );
+      instance.get.mockResolvedValue({ data: { ok: true } });
+      const session = createSession({ minInterval: 0 });
+      const controller = new AbortController();
+
+      const first = session.get("/a", {}, { signal: controller.signal });
+      const second = session.get("/b");
+
+      controller.abort();
+      await expect(first).rejects.toMatchObject({ name: "AbortError" });
+
+      resolveLogin({ data: { access_token: "token-1", expires_in: 3600 } });
+      await expect(second).resolves.toEqual({ status: undefined, data: { ok: true } });
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+    });
+
+    it("cancelled queued requests do not reserve ghost throttle slots", async () => {
+      jest.useFakeTimers();
+      try {
+        const dispatchTimes: number[] = [];
+        instance.get.mockImplementation(async () => {
+          dispatchTimes.push(Date.now());
+          return { data: { ok: true } };
+        });
+        const session = createSession({ minInterval: 1000 });
+        await session.get("/first");
+        const firstTime = dispatchTimes[0];
+
+        const c1 = new AbortController();
+        const c2 = new AbortController();
+        const cancelled1 = session.get("/c1", {}, { signal: c1.signal });
+        const cancelled2 = session.get("/c2", {}, { signal: c2.signal });
+        const nextValid = session.get("/next");
+
+        c1.abort();
+        c2.abort();
+        await expect(cancelled1).rejects.toMatchObject({ name: "AbortError" });
+        await expect(cancelled2).rejects.toMatchObject({ name: "AbortError" });
+
+        await jest.advanceTimersByTimeAsync(1000);
+        await nextValid;
+
+        expect(dispatchTimes[1] - firstTime).toBe(1000);
       } finally {
         jest.useRealTimers();
       }

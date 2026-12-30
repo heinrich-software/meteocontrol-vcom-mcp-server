@@ -1,9 +1,12 @@
 // Read-only live smoke check against the built server (dist/index.js).
 // Importing this module has no live-call side effects.
+import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const { version: PACKAGE_VERSION } = createRequire(import.meta.url)("../package.json");
 import {
   firstAbbreviation,
   firstDeviceId,
@@ -31,7 +34,7 @@ export async function runSmoke({ client: injectedClient } = {}) {
       args: [serverPath],
       env: { ...process.env }
     });
-    client = new Client({ name: "vcom-smoke", version: "1.1.0" });
+    client = new Client({ name: "vcom-smoke", version: PACKAGE_VERSION });
     await client.connect(transport);
   }
   const previousDay = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);

@@ -4,8 +4,10 @@ import { CallOptions, MeasurementPoint, MeasurementResponse } from "./types";
 
 function toNumericValue(raw: unknown): number | null {
   if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
-  if (typeof raw !== "string" || raw.trim() === "") return null;
-  const parsed = Number.parseFloat(raw);
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  const parsed = Number(trimmed);
   return Number.isFinite(parsed) ? parsed : null;
 }
 

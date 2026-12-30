@@ -16,7 +16,8 @@ import {
   ticketPrioritySchema,
   ticketSeveritySchema,
   ticketSummarySchema,
-  ticketWriteStatusSchema
+  ticketWriteStatusSchema,
+  uniqueFilter
 } from "../validation";
 import { READ_ONLY_ANNOTATIONS } from "./shared";
 import type { ServerOptions } from "../server";
@@ -66,9 +67,9 @@ export function registerTicketTools(
         "List VCOM tickets with id, systemKey, designation, status, priority, severity and timestamps. Use get_ticket for assignee, cause, comments and outage. systemKey values come from get_systems; ticket IDs from this list feed get_ticket and get_alarms. All filters are optional; arrays match any given value, and status also accepts custom statuses.",
       inputSchema: {
         systemKey: systemKeySchema.optional(),
-        status: z.array(ticketFilterStatusSchema).optional(),
-        priority: z.array(ticketPrioritySchema).optional(),
-        severity: z.array(ticketSeveritySchema).optional(),
+        status: z.array(ticketFilterStatusSchema).min(1).max(20).optional(),
+        priority: uniqueFilter(ticketPrioritySchema, 4).optional(),
+        severity: uniqueFilter(ticketSeveritySchema, 3).optional(),
         assignee: ticketAssigneeSchema.optional(),
         createdFrom: datetimeSchema
           .optional()

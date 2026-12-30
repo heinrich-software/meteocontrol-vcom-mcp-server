@@ -8,8 +8,9 @@ import { VERSION } from "./version";
 import path from "path";
 import dotenv from "dotenv";
 
-const envPath = path.resolve(__dirname, "../.env");
-dotenv.config({ path: envPath });
+dotenv.config({ quiet: true });
+const packageEnvPath = path.resolve(__dirname, "../.env");
+dotenv.config({ path: packageEnvPath, quiet: true });
 
 const config = loadConfig(process.env);
 
@@ -26,7 +27,7 @@ if (config.missing.length > 0) {
   logger.warn(
     `Missing required environment variables: ${config.missing.join(", ")}. Server will start but tools will report this error.`,
     "startup",
-    { missing: config.missing, envPath }
+    { missing: config.missing }
   );
 }
 
@@ -40,7 +41,8 @@ const vcomClient = new VcomClient(config.apiKey ?? "", {
 });
 
 const server = createServer(vcomClient, logger, {
-  enableWriteTools: config.enableWriteTools
+  enableWriteTools: config.enableWriteTools,
+  missingCredentials: config.missing
 });
 
 async function shutdown(signal: string) {

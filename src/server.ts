@@ -17,15 +17,9 @@ import { SERVER_INSTRUCTIONS, registerPrompts } from "./prompts";
 
 export interface ServerOptions {
   enableWriteTools: boolean;
+  missingCredentials?: string[];
 }
 
-/**
- * Creates and configures the MCP server, registering all tools and resources
- * against the given VcomClient and Logger instances.
- *
- * @param options.enableWriteTools When true, the ticket write tools
- *   (`create_ticket`, `update_ticket`) are registered. Defaults to false.
- */
 export function createServer(
   client: VcomClient,
   logger: Logger,
@@ -35,7 +29,7 @@ export function createServer(
     { name: "meteocontrol-vcom", version: VERSION },
     { instructions: SERVER_INSTRUCTIONS }
   );
-  const ctx = createToolContext(client, logger);
+  const ctx = createToolContext(client, logger, options.missingCredentials);
 
   registerSystemTools(server, ctx, options);
   registerMeasurementTools(server, ctx, options);

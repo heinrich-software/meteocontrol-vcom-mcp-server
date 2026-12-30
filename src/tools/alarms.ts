@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { jsonResult } from "../toolResult";
-import { datetimeSchema, numericIdSchema, systemKeySchema } from "../validation";
+import { datetimeSchema, numericIdSchema, systemKeySchema, uniqueFilter } from "../validation";
 import { READ_ONLY_ANNOTATIONS } from "./shared";
 import type { ServerOptions } from "../server";
 import type { ToolContext } from "./shared";
@@ -9,14 +9,6 @@ import type { ToolContext } from "./shared";
 const MAX_FILTER_VALUES = 20;
 
 const typeFilterSchema = z.array(z.string().min(1).max(50)).min(1).max(MAX_FILTER_VALUES);
-const uniqueFilter = <T extends string>(schema: z.ZodType<T>, max: number) =>
-  z
-    .array(schema)
-    .min(1)
-    .max(max)
-    .refine((values) => new Set(values).size === values.length, {
-      message: "Filter values must be unique."
-    });
 
 const datetimeFilter = (key: string) =>
   datetimeSchema

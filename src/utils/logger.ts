@@ -117,19 +117,22 @@ export class Logger {
  */
 export function sanitizeErrorMessage(error: unknown): string {
   if (error instanceof Error) {
-    // Filter out potentially sensitive information
-    const message = error.message;
+    const withoutPaths = error.message
+      .replace(
+        /(?<!https?):?\/?\/(?:Users|home|var|tmp|etc|usr|bin|lib|opt|root|sbin|srv|private|Volumes|Applications)\/[^\s)]+/gi,
+        "[path]"
+      )
+      .replace(/[A-Za-z]:\\[^\s)]+/g, "[path]");
 
-    // Remove local file paths but keep URLs
-    const sanitized = message.replace(
-      /(?<!https?):?\/?\/(?:Users|home|var|tmp|etc|usr|bin|lib|opt|root|sbin|srv)\/[^\s)]+/gi,
-      "[path]"
-    );
+    const withoutSecrets = withoutPaths
+      .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]")
+      .replace(
+        /\b(api[_-]?key|password|client_secret|refresh_token|access_token)\s*([=:])\s*[^\s&;,)]+/gi,
+        "$1$2[REDACTED]"
+      );
 
-    // Remove stack traces
-    const withoutStack = sanitized.split("\n")[0];
+    const withoutStack = withoutSecrets.split("\n")[0];
 
-    // Limit length
     if (withoutStack.length > 200) {
       return withoutStack.substring(0, 200) + "...";
     }
@@ -140,12 +143,34 @@ export function sanitizeErrorMessage(error: unknown): string {
   return "An unexpected error occurred";
 }
 
+export function sanitizeErrorCause(error: unknown): Error | undefined {
+  if (!(error instanceof Error) && (!error || typeof error !== "object")) return undefined;
+  const record = error as {
+    name?: unknown;
+    code?: unknown;
+    status?: unknown;
+    response?: { status?: unknown };
+  };
+  const safe = new Error(sanitizeErrorMessage(error));
+  if (typeof record.name === "string" && record.name.length > 0) safe.name = record.name;
+  const details: Record<string, unknown> = {};
+  if (typeof record.code === "string") details.code = record.code;
+  const status =
+    typeof record.status === "number"
+      ? record.status
+      : typeof record.response?.status === "number"
+        ? record.response.status
+        : undefined;
+  if (status !== undefined) details.status = status;
+  return Object.assign(safe, details);
+}
+
 /**
  * Whitelist of allowed API error messages that can be passed through.
  */
 const ALLOWED_API_MESSAGES: Record<number, string> = {
   400: "Bad request - please check your parameters",
-  401: "Authentication failed - please check your API key",
+  401: "Authentication failed - please check your API key and credentials",
   403: "Access denied - this feature may not be enabled for your API key",
   404: "Resource not found - please check the IDs provided",
   429: "Rate limit exceeded - please try again later",
@@ -158,7 +183,7 @@ const ALLOWED_API_MESSAGES: Record<number, string> = {
 /**
  * Gets a safe error message based on HTTP status code.
  */
-export function getSafeErrorMessage(statusCode: number, context: string): string {
+export function getSafeErrorMessage(statusCode: number, context?: string): string {
   const baseMessage = ALLOWED_API_MESSAGES[statusCode] || `API error (${statusCode})`;
-  return `${baseMessage} in ${context}`;
+  return context ? `${baseMessage} in ${context}` : baseMessage;
 }

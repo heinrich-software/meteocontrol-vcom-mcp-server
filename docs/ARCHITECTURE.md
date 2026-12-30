@@ -43,8 +43,8 @@ src/
 
 Entry and server:
 
-- **`src/index.ts`**: Shebang (`#!/usr/bin/env node`). Loads a `.env` file with `dotenv`, calls `loadConfig(process.env)`, creates the `Logger` and the `VcomClient`, logs warnings for invalid or missing settings, and connects the server to a `StdioServerTransport`. It closes the server on `SIGINT` and `SIGTERM` and exits with code 0.
-- **`src/config.ts`**: `loadConfig(env)` returns a typed `AppConfig`. It validates `LOG_LEVEL`, `METEOCONTROL_ENABLE_WRITE_TOOLS`, `METEOCONTROL_MIN_INTERVAL_MS` and `METEOCONTROL_CACHE`. Invalid values fall back to the default and add a warning. Missing credentials are listed in `missing`. There are no placeholder credentials.
+- **`src/index.ts`**: Shebang (`#!/usr/bin/env node`). Loads `.env` from the current working directory first and falls back to the package root with `dotenv`, calls `loadConfig(process.env)`, creates the `Logger` and the `VcomClient`, logs warnings for invalid or missing settings (without local paths), and connects the server to a `StdioServerTransport`. It closes the server on `SIGINT` and `SIGTERM` and exits with code 0.
+- **`src/config.ts`**: `loadConfig(env)` returns a typed `AppConfig`. It validates `LOG_LEVEL`, `ENABLE_AUDIT_LOG`, `METEOCONTROL_ENABLE_WRITE_TOOLS`, `METEOCONTROL_MIN_INTERVAL_MS` and `METEOCONTROL_CACHE`. Invalid values fall back to the default and add a warning. Missing credentials are listed in `missing`. There are no placeholder credentials.
 - **`src/server.ts`**: `createServer(client, logger, options)` builds the `McpServer` with the usage instructions (`SERVER_INSTRUCTIONS`), creates the `ToolContext`, calls the `register*` functions of `src/tools/` and registers the prompts. `create_ticket` and `update_ticket` are registered only if `options.enableWriteTools` is true. The factory has no module-level state, so tests can build a server with a mock client (see `src/server.test.ts`, which uses an in-memory transport).
 - **`src/validation.ts`**: Zod schemas for dates (`dateSchema`), datetimes (`datetimeSchema`, time part required), IDs, measurement abbreviations (`abbreviationSchema`, the ID rule), ticket IDs (digits only), enums and ticket fields. It also holds the enums for device types and resolutions, the span table (`MAX_SPAN`, including `minute`), the bulk and status limits (`BULK_MAX_SPAN`, `STATUS_MAX_SPAN`), and the checks `isValidRange`, `spanError`, `pairError` and `forecastWindowError`.
 - **`src/prompts.ts`**: `SERVER_INSTRUCTIONS` (sent to the client at initialization) and `registerPrompts`, which registers `system_health_check`, `monthly_performance_report` and `investigate_ticket`. A prompt builds one user message from fixed text and validated arguments. It makes no API call.
@@ -61,7 +61,7 @@ Each file in `src/tools/` exports a `register*` function that registers tools wi
 
 Tool handlers pass `extra.signal` to API client calls. GET requests can pass it to Axios; writes use it for local waits only. See [Cancellation](#cancellation).
 
-`handleApiError` maps cancellations (`Request cancelled in <tool>.`), `QuotaExhaustedError`, oversized responses, HTTP status codes (fixed texts per status), network errors and other errors. Raw API messages are never passed on.
+`handleApiError` and the resource handlers share `mapApiError`, which maps cancellations (`Request cancelled.`), `QuotaExhaustedError`, oversized responses, HTTP status codes (fixed texts per status), network errors and other errors. Raw API messages and raw Axios error objects are never passed on.
 
 ## Client layer
 
@@ -144,7 +144,7 @@ sequenceDiagram
 
 ### Throttle
 
-API requests use a "next available slot" queue. `throttle()` reserves a start time of `max(now, lastRequestTime + minInterval, rateLimitedUntil)` and sleeps until then. Parallel callers get consecutive slots, so requests overlap in time but start at least `minInterval` apart. The default interval is 2000 ms and is set with `METEOCONTROL_MIN_INTERVAL_MS`. OAuth requests use separate rate-limit state and do not reserve slots in this API queue.
+API requests use a cancellable turn queue. `throttle()` waits for its turn and sleeps until `max(now, lastRequestTime + minInterval, rateLimitedUntil)`, recording `lastRequestTime` only when a request actually dispatches. Cancelled callers leave the queue immediately without reserving ghost slots. Parallel callers get consecutive slots, so requests overlap in time but start at least `minInterval` apart. The default interval is 2000 ms and is set with `METEOCONTROL_MIN_INTERVAL_MS`. OAuth requests use separate rate-limit state and do not reserve slots in this API queue.
 
 ### Rate-limit headers
 
@@ -162,8 +162,8 @@ API requests use a "next available slot" queue. `throttle()` reserves a start ti
 
 | Method | Retried on | Not retried on |
 |--------|-----------|----------------|
-| `GET`, `PATCH` | Network errors (no response); status 429, 500, 502, 503, 504 | Other statuses (for example 400, 403, 404) |
-| `POST` | Status 429 only | Network errors, timeouts, 5xx: the server may have processed the request |
+| `GET` | Network errors (no response); status 429, 500, 502, 503, 504 | Other statuses (for example 400, 403, 404) |
+| `POST`, `PATCH` | Status 429 only | Network errors, timeouts, 5xx: the server may have processed the write |
 
 Other rules:
 
@@ -196,11 +196,11 @@ sequenceDiagram
 - `src/api/abort.ts` provides `createAbortError`, `isAbortError`, `throwIfAborted`, `abortableSleep` and `raceAbort`. `abortableSleep` rejects at once and clears its timer and listener.
 - The retry loop checks the signal before every attempt and does not retry an abort.
 - For cached calls, the shared load gets no signal, because other callers may still wait for it. `raceAbort` makes only the cancelled caller stop waiting. The load finishes and fills the cache.
-- `handleApiError` maps an abort (including an Axios `CanceledError`) to `Request cancelled in <tool>.`
+- `handleApiError` maps an abort (including an Axios `CanceledError`) to `Error in <tool>: Request cancelled.`
 
 ### Cache
 
-`src/api/TtlCache.ts` stores GET responses in a `Map` with an expiry time per entry. It removes expired entries when a value is stored and retains at most 500 entries. When full, it evicts the oldest retained entry.
+`src/api/TtlCache.ts` stores GET responses in a `Map` with an expiry time per entry. It removes expired entries when a value is stored and retains at most 500 entries and 50 MB total. When full, it evicts the oldest retained entry; single values larger than the byte budget are not stored.
 
 - The cached value is an `ApiResponse`: the HTTP status and the response data. Headers, the request and the Axios config are not kept.
 

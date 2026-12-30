@@ -115,7 +115,17 @@ export const ticketFilterStatusSchema = z
   .string()
   .min(1)
   .max(50)
+  .regex(/^[^\p{Cc},]+$/u, "Status must not contain commas or control characters.")
   .describe("Ticket status. Known values: open, closed, deleted, assigned, inProgress.");
+
+export const uniqueFilter = <T extends string>(schema: z.ZodType<T>, max: number) =>
+  z
+    .array(schema)
+    .min(1)
+    .max(max)
+    .refine((values) => new Set(values).size === values.length, {
+      message: "Filter values must be unique."
+    });
 
 export const ticketAssigneeSchema = z
   .string()

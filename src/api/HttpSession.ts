@@ -9,6 +9,7 @@ import {
 } from "./rateLimit";
 import { TtlCache } from "./TtlCache";
 import { ApiResponse, RequestOptions, VcomClientConfig } from "./types";
+import { sanitizeErrorCause } from "../utils/logger";
 
 export { QuotaExhaustedError };
 
@@ -44,18 +45,20 @@ type RetryableRequestConfig = InternalAxiosRequestConfig & {
 };
 type HttpMethod = "GET" | "POST" | "PATCH";
 
-class OAuthRequestError extends Error {
-  readonly originalCause: unknown;
-
-  constructor(cause: unknown) {
-    super("MeteoControl OAuth request failed.");
-    this.name = "OAuthRequestError";
-    this.originalCause = cause;
-  }
+function extractStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const status = (error as { response?: { status?: unknown } }).response?.status;
+  return typeof status === "number" ? status : undefined;
 }
 
-function oauthCause(error: unknown): unknown {
-  return error instanceof OAuthRequestError ? error.originalCause : error;
+class OAuthRequestError extends Error {
+  readonly status?: number;
+
+  constructor(cause: unknown) {
+    super("MeteoControl OAuth request failed.", { cause: sanitizeErrorCause(cause) });
+    this.name = "OAuthRequestError";
+    this.status = extractStatus(cause);
+  }
 }
 
 const MAX_BACKOFF_MS = 30000;
@@ -92,10 +95,8 @@ function isPositiveNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
-/** True if the OAuth endpoint rejected the grant itself (HTTP 400 or 401 on the password grant). */
 function isAuthRejection(error: unknown): boolean {
-  if (!axios.isAxiosError(error)) return false;
-  const status = error.response?.status;
+  const status = error instanceof OAuthRequestError ? error.status : extractStatus(error);
   return status === 400 || status === 401;
 }
 
@@ -112,7 +113,8 @@ export class HttpSession {
   private expiresAt: number | null = null;
   private invalidCredentialsAt: number | null = null;
   private loginPromise: Promise<void> | null = null;
-  private lastRequestTime: number = 0;
+  private lastRequestTime: number = Number.NEGATIVE_INFINITY;
+  private throttleTail: Promise<void> | null = null;
   private rateLimitedUntil: number = 0;
   private quotaExhaustedUntil: number = 0;
   private quotaResetRaw: string | null = null;
@@ -168,7 +170,7 @@ export class HttpSession {
       const dispatchSignal =
         dispatchConfig._dispatchSignal ?? (requestConfig.signal as AbortSignal | undefined);
       if (!dispatchConfig._dispatchReady || !this.hasUsableToken()) {
-        await this.ensureAuthenticated();
+        await this.ensureAuthenticated(dispatchSignal);
         await this.throttle(dispatchSignal);
       }
       this.throwIfQuotaBlocked();
@@ -277,7 +279,7 @@ export class HttpSession {
       this.accessToken = null;
     }
 
-    await this.ensureAuthenticated();
+    await this.ensureAuthenticated(dispatchSignal);
     if (!this.accessToken) return Promise.reject(error);
 
     originalRequest.headers.Authorization = `${BEARER_PREFIX}${this.accessToken}`;
@@ -289,13 +291,13 @@ export class HttpSession {
     return this.client(originalRequest);
   }
 
-  private async ensureAuthenticated(): Promise<void> {
+  private async ensureAuthenticated(signal?: AbortSignal): Promise<void> {
     if (this.hasUsableToken()) return;
 
     this.loginPromise ??= this.acquireToken().finally(() => {
       this.loginPromise = null;
     });
-    await this.loginPromise;
+    await raceAbort(this.loginPromise, signal);
   }
 
   private hasUsableToken(): boolean {
@@ -317,7 +319,7 @@ export class HttpSession {
       });
       return true;
     } catch (error) {
-      if (!isAuthRejection(oauthCause(error))) throw error;
+      if (!isAuthRejection(error)) throw error;
       this.refreshToken = null;
       return false;
     }
@@ -339,9 +341,9 @@ export class HttpSession {
       });
       this.invalidCredentialsAt = null;
     } catch (error) {
-      if (isAuthRejection(oauthCause(error))) {
+      if (error instanceof OAuthRequestError && isAuthRejection(error)) {
         this.invalidCredentialsAt = Date.now();
-        throw new Error(INVALID_CREDENTIALS_MESSAGE);
+        throw new Error(INVALID_CREDENTIALS_MESSAGE, { cause: error });
       }
       throw error;
     }
@@ -395,29 +397,35 @@ export class HttpSession {
     this.expiresAt = isPositiveNumber(expires_in) ? Date.now() + expires_in * 1000 : null;
   }
 
-  /**
-   * Throttles requests to ensure compliance with rate limits.
-   * Allows parallel calls to be queued accurately and holds every caller
-   * back while the server reports an exhausted minute window.
-   */
   private async throttle(signal?: AbortSignal): Promise<void> {
-    let target = this.reserveSlot();
-    for (;;) {
-      await abortableSleep(target - Date.now(), signal);
-      if (this.rateLimitedUntil <= Date.now()) return;
-      // A response received while waiting closed the window: queue again behind the reset.
-      target = this.reserveSlot();
-    }
-  }
+    throwIfAborted(signal);
+    const previous = this.throttleTail;
+    let releaseTurn!: () => void;
+    const done = new Promise<void>((resolve) => {
+      releaseTurn = resolve;
+    });
+    const tail = previous ? previous.then(() => done) : done;
+    this.throttleTail = tail;
 
-  private reserveSlot(): number {
-    const target = Math.max(
-      Date.now(),
-      this.lastRequestTime + this.config.minInterval,
-      this.rateLimitedUntil
-    );
-    this.lastRequestTime = target;
-    return target;
+    try {
+      if (previous) await raceAbort(previous, signal);
+      for (;;) {
+        throwIfAborted(signal);
+        const target = Math.max(
+          Date.now(),
+          this.lastRequestTime + this.config.minInterval,
+          this.rateLimitedUntil
+        );
+        await abortableSleep(target - Date.now(), signal);
+        if (this.rateLimitedUntil <= Date.now()) {
+          this.lastRequestTime = Date.now();
+          return;
+        }
+      }
+    } finally {
+      releaseTurn();
+      if (this.throttleTail === tail) this.throttleTail = null;
+    }
   }
 
   /** Waits for OAuth's independently tracked minute block without blocking API calls. */
@@ -471,8 +479,7 @@ export class HttpSession {
     if (attempt >= this.config.maxRetries) return false;
     // Retrying would download the oversized response again.
     if (isResponseTooLarge(error)) return false;
-    // POST is not idempotent: retry only when the server rejected it up front (429).
-    if (method === "POST") return error.response?.status === 429;
+    if (method === "POST" || method === "PATCH") return error.response?.status === 429;
     if (!error.response) return true;
     return this.config.retryStatusCodes.includes(error.response.status);
   }
@@ -504,7 +511,7 @@ export class HttpSession {
       try {
         throwIfAborted(signal);
         this.throwIfQuotaBlocked();
-        await this.ensureAuthenticated();
+        await this.ensureAuthenticated(signal);
         this.throwIfQuotaBlocked();
         await this.throttle(signal);
         this.throwIfQuotaBlocked();

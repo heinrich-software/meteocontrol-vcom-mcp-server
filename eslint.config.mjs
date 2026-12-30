@@ -37,6 +37,37 @@ export default tseslint.config(
     }
   },
   {
-    ignores: ["dist/**", "node_modules/**", "*.js", "!eslint.config.js", "tests/**", "scripts/**"]
+    files: ["tests/**/*.ts"],
+    rules: {
+      "@typescript-eslint/no-explicit-any": "warn",
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_", destructuredArrayIgnorePattern: "^_" }
+      ],
+      "prefer-const": "error",
+      "no-var": "error",
+      eqeqeq: ["error", "always"],
+      "prettier/prettier": "error"
+    }
+  },
+  {
+    files: ["scripts/**/*.mjs"],
+    languageOptions: {
+      globals: {
+        console: "readonly",
+        process: "readonly"
+      }
+    },
+    rules: {
+      "no-console": "off",
+      "@typescript-eslint/no-dynamic-delete": "off",
+      "prefer-const": "error",
+      "no-var": "error",
+      eqeqeq: ["error", "always"],
+      "prettier/prettier": "off"
+    }
+  },
+  {
+    ignores: ["dist/**", "node_modules/**", "*.js", "!eslint.config.js"]
   }
 );

@@ -1,4 +1,4 @@
-import { Logger, sanitizeErrorMessage, getSafeErrorMessage } from "./logger";
+import { Logger, sanitizeErrorCause, sanitizeErrorMessage, getSafeErrorMessage } from "./logger";
 
 describe("Logger", () => {
   let consoleErrorSpy: jest.SpyInstance;
@@ -120,12 +120,25 @@ describe("sanitizeErrorMessage", () => {
     expect(result).toBe("Test error message");
   });
 
-  it("should remove file paths from messages", () => {
-    const error = new Error("Error at /Users/test/project/file.ts:123");
-    const result = sanitizeErrorMessage(error);
+  it("should remove Unix, macOS and Windows file paths from messages", () => {
+    expect(sanitizeErrorMessage(new Error("Error at /Users/test/project/file.ts:123"))).toBe(
+      "Error at [path]"
+    );
+    expect(sanitizeErrorMessage(new Error("Error at /private/var/folders/x/file"))).toBe(
+      "Error at [path]"
+    );
+    expect(sanitizeErrorMessage(new Error("Error at C:\\Users\\admin\\app\\.env"))).toBe(
+      "Error at [path]"
+    );
+  });
 
-    // Full path including line number is removed for security
-    expect(result).toBe("Error at [path]");
+  it("should redact Bearer tokens and credential parameters", () => {
+    expect(sanitizeErrorMessage(new Error("Auth failed: Bearer eyJhbGci.token.sig"))).toBe(
+      "Auth failed: Bearer [REDACTED]"
+    );
+    expect(sanitizeErrorMessage(new Error("Bad login api_key=abc123&password=secret123"))).toBe(
+      "Bad login api_key=[REDACTED]&password=[REDACTED]"
+    );
   });
 
   it("should truncate long messages", () => {
@@ -148,7 +161,45 @@ describe("sanitizeErrorMessage", () => {
   });
 });
 
+describe("sanitizeErrorCause", () => {
+  it("keeps only name, sanitized message, code and status without raw request data", () => {
+    const axiosLike = Object.assign(new Error("Failed Bearer secret-tok at /Users/me/app.ts"), {
+      name: "AxiosError",
+      code: "ERR_BAD_REQUEST",
+      response: { status: 401 },
+      config: {
+        headers: { "X-API-KEY": "secret-key", Authorization: "Bearer secret-tok" },
+        data: "password=secret-pw"
+      }
+    });
+
+    const cause = sanitizeErrorCause(axiosLike) as Error & {
+      code?: string;
+      status?: number;
+      config?: unknown;
+    };
+
+    expect(cause).toBeInstanceOf(Error);
+    expect(cause.name).toBe("AxiosError");
+    expect(cause.message).toBe("Failed Bearer [REDACTED] at [path]");
+    expect(cause.code).toBe("ERR_BAD_REQUEST");
+    expect(cause.status).toBe(401);
+    expect(cause.config).toBeUndefined();
+    expect(JSON.stringify(cause)).not.toContain("secret");
+  });
+
+  it("returns undefined for primitives", () => {
+    expect(sanitizeErrorCause("boom")).toBeUndefined();
+    expect(sanitizeErrorCause(null)).toBeUndefined();
+  });
+});
+
 describe("getSafeErrorMessage", () => {
+  it("should return whitelisted message for 401 without context", () => {
+    const result = getSafeErrorMessage(401);
+    expect(result).toContain("API key and credentials");
+    expect(result).not.toContain(" in ");
+  });
   it("should return whitelisted message for 403", () => {
     const result = getSafeErrorMessage(403, "get_systems");
     expect(result).toContain("Access denied");

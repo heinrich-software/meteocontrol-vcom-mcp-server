@@ -80,7 +80,7 @@ Every tool has a title and MCP annotations. Clients can use them to decide when 
 - **Numeric IDs**: `ticketId` (`get_ticket`, `update_ticket`, `investigate_ticket`), the entries of `ticketIds` (`get_alarms`) and `alarmId` (`get_alarm`) have 1-20 characters and must contain digits only. Otherwise: `ticketId must contain digits only.` (or `ticketIds`, `alarmId`).
 - **Device types**: `deviceType` is one of `inverters`, `sensors`, `meters`, `statuses`, `stringboxes`, `trackers`, `batteries` or `power-plant-controllers`.
 - **Output cap**: Tool results and resource contents are capped at 200,000 characters. A longer result is cut at that length and ends with this note: `[Truncated: response exceeded 200000 characters. Narrow the date range or request fewer measurement types.]` The truncated JSON is no longer valid JSON. Narrow the range and call the tool again.
-- **Response size limit**: A response from the VCOM API larger than 20,000,000 bytes is rejected and is not retried. The tool returns `Response exceeded the size limit in <tool>. Please narrow the date range or request fewer measurement types.`
+- **Response size limit**: A response from the VCOM API larger than 20,000,000 bytes is rejected and is not retried. The tool returns `Error in <tool>: Response exceeded the size limit. Please narrow the date range or request fewer measurement types.`
 - **Resource MIME type**: Resources are served as `application/json`. If the output cap truncates a resource, it is served as `text/plain`.
 
 ## Span limits
@@ -412,9 +412,9 @@ List VCOM tickets. All arguments are optional. Arrays match any of the given val
 
 - **Arguments**:
   - `systemKey` (string): only tickets of this system.
-  - `status` (string[], each 1-50 characters): for example `open`, `closed`, `deleted`, `assigned`, `inProgress`. Custom statuses are accepted.
-  - `priority` (string[]): `low`, `normal`, `high` or `urgent`.
-  - `severity` (string[]): `normal`, `high` or `critical`.
+  - `status` (string[], 1-20 items, each 1-50 characters, no commas or control characters): for example `open`, `closed`, `deleted`, `assigned`, `inProgress`. Custom statuses are accepted.
+  - `priority` (string[], 1-4 unique values): `low`, `normal`, `high` or `urgent`.
+  - `severity` (string[], 1-3 unique values): `normal`, `high` or `critical`.
   - `assignee` (string, 1-100 characters): username of the assignee.
   - `createdFrom`, `createdTo` (string, datetime): range for `createdAt`. A date-only value is rejected.
   - `lastChangedFrom`, `lastChangedTo` (string, datetime): range for `lastChangedAt`. A date-only value is rejected.
@@ -461,7 +461,7 @@ Create a ticket. **Opt-in write tool.** It is not idempotent. The request is not
 
 ### `update_ticket`
 
-Update fields of an existing ticket. **Opt-in write tool.** Only the fields you give are changed. The annotations mark it as destructive (it overwrites fields) and idempotent.
+Update fields of an existing ticket. **Opt-in write tool.** Only the fields you give are changed. The annotations mark it as destructive (it overwrites fields) and idempotent. Like `create_ticket`, it is retried only on HTTP 429, never on network errors or 5xx responses.
 
 - **Arguments**:
   - `ticketId` (string, required, 1-20 characters, digits only).
@@ -533,7 +533,7 @@ VCOM limits requests per minute and per day, depending on the API plan. Every re
 
 **Clock skew.** The wait for the minute and the day reset is measured against the `Date` header of the response: the server adds `reset - Date` to its own clock. If the response has no usable `Date` header, the server uses its own clock.
 
-**Daily quota.** When an API 429 reports `X-RateLimit-Remaining-Day: 0`, the request fails at once and is not retried. The tool returns `Error in <tool>: Daily API quota exhausted in <tool>. It resets at <time>.` The time is the value of `X-RateLimit-Reset-Day`. If the header is missing, the text is `It resets at the start of the next quota day.` OAuth daily quota is tracked separately and blocks token requests with `OAuth token quota exhausted.`
+**Daily quota.** When an API 429 reports `X-RateLimit-Remaining-Day: 0`, the request fails at once and is not retried. The tool returns `Error in <tool>: Daily API quota exhausted. It resets at <time>.` The time is the value of `X-RateLimit-Reset-Day`. If the header is missing, the text is `It resets at the start of the next quota day.` OAuth daily quota is tracked separately and blocks token requests with `OAuth token quota exhausted.`
 
 **Quota block.** After an API 429 with daily quota exhausted, or any API response with `X-RateLimit-Remaining-Day: 0`, the server blocks API requests until `X-RateLimit-Reset-Day`. If that header is missing or unreadable, it blocks for 60 seconds. The block never lasts longer than 24 hours, and a later response never shortens a running block. OAuth responses with daily quota exhausted block token requests separately. Cached calls can still work when no token request is needed.
 
@@ -541,8 +541,8 @@ VCOM limits requests per minute and per day, depending on the API plan. Every re
 
 | Method | Retried on |
 |--------|------------|
-| `GET`, `PATCH` | Network errors and status 429, 500, 502, 503, 504. |
-| `POST` | Status 429 only. |
+| `GET` | Network errors and status 429, 500, 502, 503, 504. |
+| `POST`, `PATCH` | Status 429 only. |
 
 The wait before a retry is `1000 ms * 2^(attempt-1)` with plus or minus 25% jitter, at most 30 seconds. After a 429 with rate-limit headers, the retry waits for the minute reset instead. A response over the size limit is never retried.
 
@@ -550,13 +550,13 @@ The wait before a retry is `1000 ms * 2^(attempt-1)` with plus or minus 25% jitt
 
 ## Cancellation
 
-When the MCP client cancels a request, the server stops local waits for the throttle, minute-window reset and retry backoff. GET requests also pass the signal to Axios and can be aborted in flight. POST and PATCH pass the signal only to local waits; once sent, a write can complete even if its caller has cancelled. The tool handler maps a local abort to an error result, but MCP cancellation does not guarantee that the client receives that result. A cancelled call is not retried. Remaining calls in a multi-request operation are not sent after cancellation.
+When the MCP client cancels a request, the server stops local waits for authentication, throttle, minute-window reset and retry backoff without reserving ghost throttle slots. GET requests also pass the signal to Axios and can be aborted in flight. POST and PATCH pass the signal only to local waits; once sent, a write can complete even if its caller has cancelled. The tool handler maps a local abort to an error result (`Error in <tool>: Request cancelled.`), but MCP cancellation does not guarantee that the client receives that result. A cancelled call is not retried. Remaining calls in a multi-request operation are not sent after cancellation.
 
-A cache load is shared by all callers of the same entry. If one caller cancels, that caller stops waiting and the load continues for the others.
+A cache load or login is shared by all callers. If one caller cancels, that caller stops waiting and the load continues for the others.
 
 ## Cache
 
-The server caches some GET responses in memory. A cache entry holds only the HTTP status and the response data. It is shared by all callers, and parallel identical requests share one API call. Failed requests are not cached. Expired entries are removed when a new value is stored. The cache retains at most 500 entries; when full, it evicts the oldest retained entry.
+The server caches some GET responses in memory. A cache entry holds only the HTTP status and the response data. It is shared by all callers, and parallel identical requests share one API call. Failed requests are not cached. Expired entries are removed when a new value is stored. The cache retains at most 500 entries and 50 MB total; when full, it evicts the oldest retained entry, and single entries larger than the byte budget are not cached.
 
 | Endpoint group | TTL |
 |----------------|-----|
@@ -578,20 +578,20 @@ A failed tool call returns an MCP result with `isError: true` and the text `Erro
 
 | Cause | Message |
 |-------|---------|
-| HTTP 400 | `Bad request - please check your parameters in <tool>` |
-| HTTP 401 | `Authentication failed - please check your API key in <tool>` |
-| HTTP 403 | `Access denied - this feature may not be enabled for your API key in <tool>` |
-| HTTP 404 | `Resource not found - please check the IDs provided in <tool>` |
-| HTTP 429 | `Rate limit exceeded - please try again later in <tool>` |
-| HTTP 500 | `Server error - please try again later in <tool>` |
-| HTTP 502, 503 | `Service temporarily unavailable in <tool>` |
-| HTTP 504 | `Request timeout - please try again in <tool>` |
-| Other HTTP status | `API error (<status>) in <tool>` |
-| Request cancelled | `Request cancelled in <tool>.` (inside `Error in <tool>: ...`) |
-| Daily quota used up | `Daily API quota exhausted in <tool>. It resets at <time>.` |
+| HTTP 400 | `Bad request - please check your parameters` |
+| HTTP 401 | `Authentication failed - please check your API key and credentials` |
+| HTTP 403 | `Access denied - this feature may not be enabled for your API key` |
+| HTTP 404 | `Resource not found - please check the IDs provided` |
+| HTTP 429 | `Rate limit exceeded - please try again later` |
+| HTTP 500 | `Server error - please try again later` |
+| HTTP 502, 503 | `Service temporarily unavailable` |
+| HTTP 504 | `Request timeout - please try again` |
+| Other HTTP status | `API error (<status>)` |
+| Request cancelled | `Request cancelled.` |
+| Daily quota used up | `Daily API quota exhausted. It resets at <time>.` |
 | Login rejected | `Invalid MeteoControl username or password.` |
-| No response | `Network error: No response received from MeteoControl API in <tool>.` |
-| Response too large | `Response exceeded the size limit in <tool>. Please narrow the date range or request fewer measurement types.` |
+| No response | `Network error: No response received from MeteoControl API.` |
+| Response too large | `Response exceeded the size limit. Please narrow the date range or request fewer measurement types.` |
 | Missing credentials | `Missing required environment variables: <names>.` with hints |
 
 Validation errors (dates, enums, ID characters, ranges and spans) are returned before any API call. They tell the model how to fix the call:
@@ -621,6 +621,6 @@ All settings are environment variables.
 | `METEOCONTROL_CLIENT_ID` | No | `vcom-api` | OAuth client ID. |
 | `METEOCONTROL_CLIENT_SECRET` | No | public secret from the VCOM documentation | OAuth client secret. |
 | `LOG_LEVEL` | No | `info` | `debug`, `info`, `warn` or `error`. An invalid value falls back to `info`. |
-| `ENABLE_AUDIT_LOG` | No | `true` | `false` turns off audit log lines on stderr. |
+| `ENABLE_AUDIT_LOG` | No | `true` | `false` turns off audit log lines on stderr. Any other value except `true` logs a warning and keeps audit logging on. |
 
 Fixed values (not configurable through environment variables): request timeout 30 seconds, 3 attempts per request, response size limit 20,000,000 bytes, output cap 200,000 characters.

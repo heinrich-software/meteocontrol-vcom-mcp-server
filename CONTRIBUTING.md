@@ -6,7 +6,7 @@ By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Development Setup
 
-1.  **Node.js**: Install Node.js 20 or later.
+1.  **Node.js**: Install Node.js 22 or later.
 2.  **Clone & Install**:
     ```bash
     git clone https://github.com/heinrich-software/meteocontrol-vcom-mcp-server.git

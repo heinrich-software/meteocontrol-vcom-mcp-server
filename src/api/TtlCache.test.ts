@@ -94,7 +94,31 @@ describe("TtlCache", () => {
     expect(loadC).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects invalid entry bounds", () => {
+  it("rejects invalid entry and byte bounds", () => {
     expect(() => new TtlCache(Date.now, 0)).toThrow("maxEntries must be a positive integer.");
+    expect(() => new TtlCache(Date.now, 10, 0)).toThrow("maxBytes must be a positive integer.");
+  });
+
+  it("evicts oldest entries to stay within maxBytes and skips oversized single values", async () => {
+    const byteBounded = new TtlCache(() => time, 100, 30);
+    const loadA = jest.fn().mockResolvedValue("a".repeat(15));
+    const loadB = jest.fn().mockResolvedValue("b".repeat(15));
+    const loadHuge = jest.fn().mockResolvedValue("x".repeat(40));
+
+    await byteBounded.getOrLoad("a", 100, loadA);
+    await byteBounded.getOrLoad("b", 100, loadB);
+    await byteBounded.getOrLoad("b", 100, loadB);
+    await byteBounded.getOrLoad("a", 100, loadA);
+    await byteBounded.getOrLoad("huge", 100, loadHuge);
+    await byteBounded.getOrLoad("huge", 100, loadHuge);
+
+    expect(loadB).toHaveBeenCalledTimes(1);
+    expect(loadA).toHaveBeenCalledTimes(1);
+    expect(loadHuge).toHaveBeenCalledTimes(2);
+
+    const loadC = jest.fn().mockResolvedValue("c".repeat(15));
+    await byteBounded.getOrLoad("c", 100, loadC);
+    await byteBounded.getOrLoad("a", 100, loadA);
+    expect(loadA).toHaveBeenCalledTimes(2);
   });
 });

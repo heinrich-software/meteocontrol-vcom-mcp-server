@@ -168,7 +168,9 @@ describe("MeasurementsClient", () => {
             { timestamp: "t3", value: "" },
             { timestamp: "t4", value: "abc" },
             { timestamp: "t5", value: null },
-            { timestamp: "t6", value: Infinity }
+            { timestamp: "t6", value: Infinity },
+            { timestamp: "t7", value: "123abc" },
+            { timestamp: "t8", value: "2026-01-01" }
           ]
         }
       });
@@ -192,7 +194,9 @@ describe("MeasurementsClient", () => {
         { timestamp: "t3", type: "E_Z_EVU", value: null, systemKey: "SYS1" },
         { timestamp: "t4", type: "E_Z_EVU", value: null, systemKey: "SYS1" },
         { timestamp: "t5", type: "E_Z_EVU", value: null, systemKey: "SYS1" },
-        { timestamp: "t6", type: "E_Z_EVU", value: null, systemKey: "SYS1" }
+        { timestamp: "t6", type: "E_Z_EVU", value: null, systemKey: "SYS1" },
+        { timestamp: "t7", type: "E_Z_EVU", value: null, systemKey: "SYS1" },
+        { timestamp: "t8", type: "E_Z_EVU", value: null, systemKey: "SYS1" }
       ]);
     });
 

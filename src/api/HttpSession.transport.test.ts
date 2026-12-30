@@ -476,7 +476,7 @@ describe("HttpSession real Axios transport boundary", () => {
         redirectToken.call(redirectedOAuth, { grant_type: "password" })
       ).rejects.toMatchObject({
         name: "OAuthRequestError",
-        originalCause: { response: { status: 307 } }
+        status: 307
       });
 
       const redirectedApi = new HttpSession("fixture-key", config);

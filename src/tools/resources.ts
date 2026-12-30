@@ -1,8 +1,15 @@
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { sanitizeErrorMessage } from "../utils/logger";
+import { sanitizeErrorCause } from "../utils/logger";
 import { resourceContent } from "../toolResult";
 import { systemKeySchema } from "../validation";
+import { mapApiError } from "./shared";
 import type { ToolContext } from "./shared";
+
+const TECHNICAL_DATA_TEMPLATE_URI = "vcom://systems/{systemKey}/technical-data";
+
+function throwSanitizedError(message: string, cause: unknown): never {
+  throw new Error(message, { cause: sanitizeErrorCause(cause) });
+}
 
 export function registerResources(server: McpServer, ctx: ToolContext): void {
   const { client, logger, ensureCredentials } = ctx;
@@ -48,20 +55,21 @@ export function registerResources(server: McpServer, ctx: ToolContext): void {
         ]
       };
     } catch (error) {
+      const { message } = mapApiError(error);
       logger.audit({
         type: "RESOURCE_ACCESS",
         resource: "vcom://systems",
         status: "error",
         duration: timer(),
-        error: sanitizeErrorMessage(error)
+        error: message
       });
-      throw new Error(`Failed to read systems resource: ${sanitizeErrorMessage(error)}`);
+      throwSanitizedError(`Failed to read systems resource: ${message}`, error);
     }
   });
 
   server.resource(
     "technical-data",
-    new ResourceTemplate("vcom://systems/{systemKey}/technical-data", { list: undefined }),
+    new ResourceTemplate(TECHNICAL_DATA_TEMPLATE_URI, { list: undefined }),
     async (uri: URL, variables: Record<string, string | string[]>, extra) => {
       const configError = ensureCredentials();
       if (configError) {
@@ -83,11 +91,10 @@ export function registerResources(server: McpServer, ctx: ToolContext): void {
         );
       }
       const systemKey = parsedKey.data;
-      const resourceUri = `vcom://systems/${systemKey}/technical-data`;
 
       logger.audit({
         type: "RESOURCE_ACCESS",
-        resource: resourceUri,
+        resource: TECHNICAL_DATA_TEMPLATE_URI,
         params: { systemKey: "[REDACTED]" },
         status: "started"
       });
@@ -99,7 +106,7 @@ export function registerResources(server: McpServer, ctx: ToolContext): void {
 
         logger.audit({
           type: "RESOURCE_ACCESS",
-          resource: resourceUri,
+          resource: TECHNICAL_DATA_TEMPLATE_URI,
           status: "success",
           duration: timer()
         });
@@ -113,14 +120,15 @@ export function registerResources(server: McpServer, ctx: ToolContext): void {
           ]
         };
       } catch (error) {
+        const { message } = mapApiError(error);
         logger.audit({
           type: "RESOURCE_ACCESS",
-          resource: resourceUri,
+          resource: TECHNICAL_DATA_TEMPLATE_URI,
           status: "error",
           duration: timer(),
-          error: sanitizeErrorMessage(error)
+          error: message
         });
-        throw new Error(`Failed to read technical data resource: ${sanitizeErrorMessage(error)}`);
+        throwSanitizedError(`Failed to read technical data resource: ${message}`, error);
       }
     }
   );

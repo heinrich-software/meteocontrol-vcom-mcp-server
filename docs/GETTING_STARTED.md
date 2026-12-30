@@ -11,8 +11,8 @@ This guide shows how to connect an AI assistant to your meteocontrol VCOM data w
 | VCOM partner account | You must be an existing VCOM partner. |
 | VCOM API key | Created in VCOM. See [Step 1](#step-1-get-vcom-api-access). |
 | VCOM user account | Username and password of an existing VCOM user. |
-| Node.js 20 or newer | See [Step 2](#step-2-install-nodejs). |
-| An MCP client | Claude Desktop, Claude Code, OpenAI Codex CLI or Google Gemini CLI. |
+| Node.js 22 or newer | See [Step 2](#step-2-install-nodejs). |
+| An MCP client | Claude Desktop, Claude Code, OpenAI Codex CLI, Google Gemini CLI, VS Code, Cursor, Windsurf, or any stdio MCP host. |
 
 The server reads data from the VCOM Cloud API: systems, devices, measurements, performance ratio, forecasts, alarms, tickets and portfolio rankings. By default it is read-only. Ticket writes (`create_ticket`, `update_ticket`) are off until you turn them on. See [Write tools](#write-tools-optional).
 
@@ -68,10 +68,10 @@ Sources: [VCOM API (help center)](https://help-center.meteocontrol.com/en/vcom-c
 
 ## Step 2: Install Node.js
 
-1. Download the LTS version of Node.js (20 or newer) from <https://nodejs.org>.
+1. Download the LTS version of Node.js (22 or newer) from <https://nodejs.org>.
 2. Run the installer.
 3. Open a new terminal window (Terminal on macOS, Command Prompt or PowerShell on Windows).
-4. Run `node --version`. The output must start with `v20` or a higher number.
+4. Run `node --version`. The output must start with `v22` or a higher number.
 
 `npx` is part of Node.js. You do not install it separately.
 
@@ -164,6 +164,61 @@ Or edit `~/.gemini/settings.json`. The format is the same as for Claude Desktop.
 
 The flags of `codex mcp add` and `gemini mcp add` can change between CLI versions. Run the command with `--help` if it does not match your version. The configuration file approach does not depend on the flags.
 
+#### VS Code, Cursor, Windsurf and other stdio MCP clients
+
+Any MCP client that supports local `stdio` servers can run `meteocontrol-vcom-mcp-server` with the same command, arguments and environment variables:
+
+- **Command**: `npx`
+- **Args**: `["-y", "meteocontrol-vcom-mcp-server"]`
+- **Env**: `METEOCONTROL_API_KEY`, `METEOCONTROL_USERNAME`, `METEOCONTROL_PASSWORD`
+
+Example for VS Code (`.vscode/mcp.json`):
+
+```json
+{
+  "servers": {
+    "meteocontrol": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "meteocontrol-vcom-mcp-server"],
+      "env": {
+        "METEOCONTROL_API_KEY": "${input:vcom_api_key}",
+        "METEOCONTROL_USERNAME": "${input:vcom_username}",
+        "METEOCONTROL_PASSWORD": "${input:vcom_password}"
+      }
+    }
+  }
+}
+```
+
+Cursor (`~/.cursor/mcp.json`) and Windsurf use the same `mcpServers` JSON structure as Claude Desktop above.
+
+#### Connecting from your own MCP host or local build
+
+To connect programmatically using the official `@modelcontextprotocol/sdk` client over `stdio`:
+
+```ts
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const transport = new StdioClientTransport({
+  command: "npx",
+  args: ["-y", "meteocontrol-vcom-mcp-server"],
+  env: {
+    ...process.env,
+    METEOCONTROL_API_KEY: process.env.METEOCONTROL_API_KEY!,
+    METEOCONTROL_USERNAME: process.env.METEOCONTROL_USERNAME!,
+    METEOCONTROL_PASSWORD: process.env.METEOCONTROL_PASSWORD!
+  }
+});
+
+const client = new Client({ name: "my-vcom-app", version: "1.0.0" });
+await client.connect(transport);
+const systems = await client.callTool({ name: "get_systems", arguments: {} });
+```
+
+If you cloned the repository and built it locally (`npm ci && npm run build`), replace `"npx"` / `["-y", "meteocontrol-vcom-mcp-server"]` with `"node"` / `["/ABSOLUTE/PATH/TO/meteocontrol-vcom-mcp-server/dist/index.js"]`. You can then store the credentials in a local `.env` file (the server checks the current working directory first and falls back to the package root).
+
 ### Optional variables
 
 Add optional variables to the same `env` object.
@@ -177,14 +232,14 @@ Add optional variables to the same `env` object.
 | `LOG_LEVEL` | `info` | One of `debug`, `info`, `warn`, `error`. An invalid value falls back to `info`. |
 | `ENABLE_AUDIT_LOG` | `true` | Set to `false` to turn off audit log lines. |
 
-An invalid value for `METEOCONTROL_MIN_INTERVAL_MS` or `METEOCONTROL_CACHE` produces a warning in the log and the default applies.
+An invalid value for `LOG_LEVEL`, `ENABLE_AUDIT_LOG`, `METEOCONTROL_ENABLE_WRITE_TOOLS`, `METEOCONTROL_MIN_INTERVAL_MS` or `METEOCONTROL_CACHE` produces a warning in the log and the default applies.
 
 ### Pin a version
 
 With `npx -y meteocontrol-vcom-mcp-server`, `npx` fetches the package when the client starts the server. To avoid automatic upgrades, pin the version:
 
 ```json
-"args": ["-y", "meteocontrol-vcom-mcp-server@1.1.0"]
+"args": ["-y", "meteocontrol-vcom-mcp-server@1.1.1"]
 ```
 
 ## Step 4: Check that it works
@@ -332,7 +387,7 @@ Set the value in the `env` object of your client configuration, for example `"ME
 - `get_ticket` makes one extra call for each part you request (`comments`, `history`, `outage`, `yieldLosses`).
 - `get_measurements` makes one API call per 5 measurement types. 12 types need 3 calls. The calls run one after another. After the first error, the server sends no more calls.
 - The login request has its own, lower limit (10 per minute according to the VCOM documentation). The server reuses the access token and renews it with the refresh token, so it logs in rarely.
-- Failed reads are retried up to 3 attempts in total, with increasing waits. Each retry sends another request. A `POST` request is retried only on 429.
+- Failed reads (`GET`) are retried up to 3 attempts in total, with increasing waits. Each retry sends another request. Write requests (`POST` and `PATCH`) are retried only on 429.
 
 ### Cache
 
@@ -350,14 +405,14 @@ The server keeps some answers in memory, so repeated questions do not use quota:
 | KPI targets | `get_kpi_targets` | 1 hour |
 | Ticket causes | `get_ticket_causes` | 24 hours |
 
-Measurements, forecasts, alarms, tickets and the last data input are never cached. The cache lives in the server process. It is empty after a restart. Set `METEOCONTROL_CACHE` to `false` to turn it off.
+Measurements, forecasts, alarms, tickets and the last data input are never cached. The cache lives in the server process (at most 500 entries and 50 MB total) and is empty after a restart. Set `METEOCONTROL_CACHE` to `false` to turn it off.
 
 ### Rate-limit handling
 
 VCOM reports the remaining requests in the headers of every response. The server uses them:
 
 - When the per-minute limit is used up, the server holds back all requests until the minute window resets (at most 65 seconds). You see a delay, not an error.
-- When VCOM rejects a request with a 429 because the daily quota is used up, or any response reports `X-RateLimit-Remaining-Day: 0`, the server does not retry. It returns this error: `Daily API quota exhausted in <tool>. It resets at <time>.` Until that time, every tool call that needs VCOM returns the same error without a request. If VCOM gives no reset time, the block lasts 60 seconds. It never lasts longer than 24 hours.
+- When VCOM rejects a request with a 429 because the daily quota is used up, or any response reports `X-RateLimit-Remaining-Day: 0`, the server does not retry. It returns this error: `Error in <tool>: Daily API quota exhausted. It resets at <time>.` Until that time, every tool call that needs VCOM returns the same error without a request. If VCOM gives no reset time, the block lasts 60 seconds. It never lasts longer than 24 hours.
 - A 429 waits for the minute reset only when VCOM sends a reset time in the future. Otherwise the server waits with an increasing delay and tries again.
 - The server measures the reset times against the `Date` header of the VCOM response. A wrong clock on your computer does not matter.
 
@@ -387,18 +442,18 @@ MCP clients can use the tool annotations of these tools to ask for your confirma
 | Symptom | Cause | Fix |
 |---------|-------|-----|
 | `Invalid MeteoControl username or password.` | The login was rejected. The username, the password or the API key is wrong, or the user is locked. After this error the server does not try to log in again for 60 seconds. | Check all three values. Test the username and password in VCOM. Check that the user is not locked. Restart the client after you correct the values. |
-| `Authentication failed - please check your API key in <tool>` | The API rejected the request with status 401. | Check the API key. Check that the key was not invalidated in VCOM. |
-| `Access denied - this feature may not be enabled for your API key in <tool>` | Status 403. The feature is not in your plan, or the VCOM user lacks the rights. For `get_forecast`, the requested `category` can be above your forecast contract. | Check the plan and the rights of the VCOM user. For forecasts, leave out `category` or choose a lower one. |
-| `Resource not found - please check the IDs provided in <tool>` | Status 404. The `systemKey` or an ID is wrong, or the user cannot access the system. | Ask for the system list again. Use the exact `systemKey`. |
-| `Daily API quota exhausted in <tool>. It resets at <time>.` | The daily call quota of your API plan is used up. | Wait until the time in the message. Use fewer or shorter queries. Consider a larger plan. |
-| `Rate limit exceeded - please try again later in <tool>` | Status 429 from the per-minute limit, after the server retried. The interval is too short for your plan. | Increase `METEOCONTROL_MIN_INTERVAL_MS`. See [Recommended request interval](#recommended-request-interval). Request fewer measurement types. |
-| `Network error: No response received from MeteoControl API in <tool>.` | No connection to the API. | Check your internet connection and any firewall or proxy. |
+| `Error in <tool>: Authentication failed - please check your API key and credentials` | The API rejected the request with status 401. | Check the API key and VCOM user credentials. Check that the key was not invalidated in VCOM. |
+| `Error in <tool>: Access denied - this feature may not be enabled for your API key` | Status 403. The feature is not in your plan, or the VCOM user lacks the rights. For `get_forecast`, the requested `category` can be above your forecast contract. | Check the plan and the rights of the VCOM user. For forecasts, leave out `category` or choose a lower one. |
+| `Error in <tool>: Resource not found - please check the IDs provided` | Status 404. The `systemKey` or an ID is wrong, or the user cannot access the system. | Ask for the system list again. Use the exact `systemKey`. |
+| `Error in <tool>: Daily API quota exhausted. It resets at <time>.` | The daily call quota of your API plan is used up. | Wait until the time in the message. Use fewer or shorter queries. Consider a larger plan. |
+| `Error in <tool>: Rate limit exceeded - please try again later` | Status 429 from the per-minute limit, after the server retried. The interval is too short for your plan. | Increase `METEOCONTROL_MIN_INTERVAL_MS`. See [Recommended request interval](#recommended-request-interval). Request fewer measurement types. |
+| `Error in <tool>: Network error: No response received from MeteoControl API.` | No connection to the API. | Check your internet connection and any firewall or proxy. |
 | `Missing required environment variables: ...` | A credential is missing in the `env` object. | Add the named variables. Restart the client. |
 | `Invalid range: <start> must not be after <end>.` | The start date is later than the end date. | Correct the dates or ask again. |
 | `Invalid range: the maximum span for resolution "<resolution>" is <limit>. ...` | The date range is longer than the limit for this resolution. | Shorten the range, use a longer resolution, or ask for several smaller ranges. For bulk and status requests, split the range. See [Date ranges](#date-ranges). |
 | `Invalid range: the maximum span for forecasts is 1 month. Split the range.` | The forecast range is longer than 1 month. | Use a range of at most 1 month. |
-| `Forecasts are limited to 96 hours into the future. Use get_current_time to choose a valid end time.` | The end of the forecast range is more than 96 hours from now. | Check the current UTC time with `get_current_time`, then use an earlier end time. |
-| `Provide both from and to, or neither.` | `get_forecast` got only one of `from` and `to`. | Give both, or none for the next 48 hours. |
+| `Forecasts are limited to 96 hours into the future. Choose an end time within 96 hours from now.` | The end of the forecast range is more than 96 hours from now. | Check the current UTC time with `get_current_time`, then use an earlier end time. |
+| `Provide both from and to, or neither.` | `get_forecast` or `get_environmental_savings` got only one of `from` and `to`. | Give both, or omit both. |
 | `Provide at least one field to update.` | `update_ticket` got only a `ticketId`. | Name at least one field to change. |
 | `Date must be a valid calendar date in YYYY-MM-DD or ISO 8601 format` | The date does not exist, for example `2025-02-30`. | Use a real date. |
 | `Only letters, digits, '.', '_' and '-' are allowed.` | A `systemKey`, `deviceId` or measurement abbreviation contains other characters, for example a comma or a slash. The value `.` or `..` is also rejected. | Use the exact ID from VCOM. List abbreviations with `get_abbreviations`. |
@@ -406,10 +461,10 @@ MCP clients can use the tool annotations of these tools to ask for your confirma
 | `ticketId must contain digits only.` (also `alarmId`, `ticketIds`) | A ticket or alarm ID contains other characters. | Use the numeric ID from `get_tickets` or `get_alarms`. |
 | `Status devices do not support a resolution. Omit resolution.` | A device tool got `deviceType` `statuses` with a `resolution`. | Omit `resolution`. |
 | `Calculations support the resolutions day, month and year. ...` | `get_measurements` with `source` `calculations` and a finer resolution. | Use `day`, `month` or `year`, or set `source` to `basics`. |
-| `Request cancelled in <tool>.` | A local wait stopped after cancellation. A sent write can still complete, and MCP may not deliver this result. | Check the ticket before retrying a cancelled write. |
-| `Response exceeded the size limit in <tool>. Please narrow the date range or request fewer measurement types.` | The response is larger than 20 MB. | Use a shorter date range or fewer measurement types. |
+| `Error in <tool>: Request cancelled.` | A local wait stopped after cancellation. A sent write can still complete, and MCP may not deliver this result. | Check the ticket before retrying a cancelled write. |
+| `Error in <tool>: Response exceeded the size limit. Please narrow the date range or request fewer measurement types.` | The response is larger than 20 MB. | Use a shorter date range or fewer measurement types. |
 | Output ends with `[Truncated: response exceeded 200000 characters. ...]` | The result is longer than 200,000 characters. | Use a shorter date range or fewer measurement types. |
-| `npx` not found, or the server fails to start | Node.js is not installed, is older than version 20, or the client does not find it. | Install Node.js 20 or newer. Run `node --version` in a new terminal. Restart the client. |
+| `npx` not found, or the server fails to start | Node.js is not installed, is older than version 22, or the client does not find it. | Install Node.js 22 or newer. Run `node --version` in a new terminal. Restart the client. |
 | The server does not appear in the client | The configuration has a JSON error, or the client was not restarted. | Check commas, quotes and brackets. Restart the client completely. |
 
 ### Where to find logs

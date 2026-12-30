@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-30
+
+### Changed
+- Updated dependencies to the latest compatible releases: MCP SDK 1.32.3, axios 1.23.0, dotenv 18.0.9, Zod 4.6.7, TypeScript 6.0.3, ESLint 10.13.0, Jest 30.5.2, Prettier 3.9.10 and lint-staged 17.6.0.
+- Node.js 22 or newer is now required. CI tests Node.js 22 and 24.
+- TypeScript now targets ES2022, which Node.js 22 supports; `tsconfig.build.json` scopes build types to `node`.
+- `prepublishOnly` runs the production dependency audit before the checks and the build.
+- `PATCH` requests now follow the conservative write retry policy (HTTP 429 only, no retries on network errors or 5xx).
+- Cancellation now also aborts callers waiting on shared OAuth authentication and no longer leaves ghost slots in the throttle queue.
+- `TtlCache` now enforces a 50 MB total byte budget in addition to the 500-entry limit.
+- `MeasurementsClient` uses strict numeric parsing (`Number`) instead of `parseFloat` so non-numeric strings with leading digits map to `null`.
+- `.env` loading checks the current working directory first before falling back to the package root, and startup logs no longer emit local filesystem paths.
+
+### Security
+- Production dependencies no longer report advisories: `npm audit --omit=dev` returns 0 vulnerabilities.
+- Updated `@modelcontextprotocol/sdk`, `axios`, `cross-spawn`, `hono`, `@hono/node-server`, `zod`, `body-parser` and `fast-uri` to patched releases.
+- Wrapped error `cause` objects are sanitized to status, code and redacted message only, never retaining raw Axios request configs, tokens or credentials.
+- Bounded `get_tickets` array filters (`status`, `priority`, `severity`) and rejected commas/control characters in `status`.
+- Unified MCP resource error handling with `mapApiError` and prevented plaintext `systemKey` logging in resource audit entries.
+- Fixed `withAuditLog` to record `status: "error"` for tool error results, expanded `sanitizeParams` recursively and broadened `sanitizeErrorMessage` redaction for Windows/macOS paths and credential tokens.
+
 ## [1.1.0] - 2026-10-19
 
 ### Added

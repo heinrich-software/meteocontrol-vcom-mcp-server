@@ -20,6 +20,7 @@ describe("Performance Benchmark", () => {
   };
 
   beforeEach(() => {
+    mockClientInstance.get.mockClear();
     mockedAxios.post.mockResolvedValue({ data: { access_token: "test-token", expires_in: 3600 } });
     mockedAxios.create.mockReturnValue(
       mockClientInstance as unknown as ReturnType<typeof axios.create>
@@ -35,15 +36,10 @@ describe("Performance Benchmark", () => {
     jest.useRealTimers();
   });
 
-  it("should fetch multiple measurements faster than sequential", async () => {
+  it("executes chunked measurement requests sequentially respecting minInterval", async () => {
     jest.useFakeTimers();
-    // 11 types are split into 3 requests of at most 5 abbreviations each
     const types = Array.from({ length: 11 }, (_, i) => `type${i + 1}`);
     const requestCount = 3;
-
-    // Sequential execution would take 1300ms: 100 + (500 + 100) + (500 + 100).
-    // Parallel execution with the throttle queue starts the requests at
-    // 0, 500 and 1000ms; the last one ends at 1000 + 100 = 1100ms.
     const expectedDuration = (requestCount - 1) * 500 + 100;
 
     let resolved = false;
@@ -65,5 +61,30 @@ describe("Performance Benchmark", () => {
     await pending;
     expect(resolved).toBe(true);
     expect(mockClientInstance.get).toHaveBeenCalledTimes(requestCount);
+  });
+
+  it("overlaps parallel independent calls while spacing dispatches by minInterval", async () => {
+    jest.useFakeTimers();
+    mockClientInstance.get.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve({ data: [] }), 800))
+    );
+
+    let resolved = false;
+    const pending = Promise.all([
+      client.getLastDataInput("sys1"),
+      client.getLastDataInput("sys2"),
+      client.getLastDataInput("sys3")
+    ]).then(() => {
+      resolved = true;
+    });
+
+    const expectedParallelDuration = 2 * 500 + 800;
+    await jest.advanceTimersByTimeAsync(expectedParallelDuration - 1);
+    expect(resolved).toBe(false);
+
+    await jest.advanceTimersByTimeAsync(1);
+    await pending;
+    expect(resolved).toBe(true);
+    expect(mockClientInstance.get).toHaveBeenCalledTimes(3);
   });
 });

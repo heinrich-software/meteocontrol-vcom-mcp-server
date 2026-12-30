@@ -44,8 +44,12 @@ const CALL_OPTIONS = { signal: expect.any(AbortSignal) };
 const WRITE_TOOLS = ["create_ticket", "update_ticket"];
 const READ_ONLY_TOOLS = EXPECTED_TOOLS.filter((name) => !WRITE_TOOLS.includes(name));
 
-async function setup(mockClient: Partial<VcomClient>, options?: ServerOptions) {
-  const logger = new Logger({ level: "error", enableAudit: false });
+async function setup(
+  mockClient: Partial<VcomClient>,
+  options?: ServerOptions,
+  enableAudit = false
+) {
+  const logger = new Logger({ level: "error", enableAudit });
   const server = createServer(mockClient as VcomClient, logger, options);
   const client = new Client({ name: "test", version: "0.0.0" });
   const [ct, st] = InMemoryTransport.createLinkedPair();
@@ -375,7 +379,15 @@ describe("MCP server", () => {
 
     test.each([
       ["priority", ["critical"]],
+      ["priority", []],
+      ["priority", ["high", "high"]],
       ["severity", ["urgent"]],
+      ["severity", []],
+      ["severity", ["high", "high"]],
+      ["status", []],
+      ["status", Array.from({ length: 21 }, (_, i) => `s${i}`)],
+      ["status", ["open,closed"]],
+      ["status", ["open\nclosed"]],
       ["status", ["x".repeat(51)]],
       ["assignee", "a".repeat(101)]
     ])("get_tickets rejects %s=%p", async (field, value) => {
@@ -455,7 +467,7 @@ describe("MCP server", () => {
     const result = await client.callTool({ name: "get_systems", arguments: {} });
     expect(result.isError).toBe(true);
     expect(result.content).toEqual([
-      { type: "text", text: "Error in get_systems: Request cancelled in get_systems." }
+      { type: "text", text: "Error in get_systems: Request cancelled." }
     ]);
   });
 
@@ -484,7 +496,7 @@ describe("MCP server", () => {
     expect(result.content).toEqual([
       {
         type: "text",
-        text: `Error in get_systems: Daily API quota exhausted in get_systems. It resets at ${resetAt}.`
+        text: `Error in get_systems: Daily API quota exhausted. It resets at ${resetAt}.`
       }
     ]);
   });
@@ -1407,5 +1419,193 @@ describe("MCP server", () => {
     const client = await setup({ getSystems: jest.fn().mockResolvedValue([{ key: "ABC123" }]) });
     const res = await client.readResource({ uri: "vcom://systems" });
     expect((res.contents[0] as { mimeType?: string }).mimeType).toBe("application/json");
+  });
+
+  test("systems tools forward arguments and handle errors", async () => {
+    const getTechnicalData = jest.fn().mockResolvedValue({ nominalPower: 100 });
+    const getLastDataInput = jest.fn().mockResolvedValue({ lastDataInput: "2026-01-01T12:00:00Z" });
+    const getVirtualMeters = jest.fn().mockResolvedValue([{ id: "vm1" }]);
+    const getVirtualMeterReadings = jest.fn().mockResolvedValue([{ value: 42 }]);
+    const client = await setup({
+      getTechnicalData,
+      getLastDataInput,
+      getVirtualMeters,
+      getVirtualMeterReadings
+    });
+
+    expect(
+      (await client.callTool({ name: "get_technical_data", arguments: { systemKey: "SYS1" } }))
+        .isError
+    ).toBeFalsy();
+    expect(getTechnicalData).toHaveBeenCalledWith("SYS1", CALL_OPTIONS);
+
+    expect(
+      (await client.callTool({ name: "get_last_data_input", arguments: { systemKey: "SYS1" } }))
+        .isError
+    ).toBeFalsy();
+    expect(getLastDataInput).toHaveBeenCalledWith("SYS1", CALL_OPTIONS);
+
+    expect(
+      (await client.callTool({ name: "get_virtual_meters", arguments: { systemKey: "SYS1" } }))
+        .isError
+    ).toBeFalsy();
+    expect(getVirtualMeters).toHaveBeenCalledWith("SYS1", CALL_OPTIONS);
+
+    const readings = await client.callTool({
+      name: "get_virtual_meter_readings",
+      arguments: {
+        systemKey: "SYS1",
+        deviceId: "vm1",
+        from: "2026-01-01",
+        to: "2026-01-02",
+        type: "auto"
+      }
+    });
+    expect(readings.isError).toBeFalsy();
+    expect(getVirtualMeterReadings).toHaveBeenCalledWith(
+      {
+        systemKey: "SYS1",
+        deviceId: "vm1",
+        from: "2026-01-01",
+        to: "2026-01-02",
+        type: "auto"
+      },
+      CALL_OPTIONS
+    );
+
+    const inverted = await client.callTool({
+      name: "get_virtual_meter_readings",
+      arguments: { systemKey: "SYS1", deviceId: "vm1", from: "2026-01-05", to: "2026-01-01" }
+    });
+    expect(inverted.isError).toBe(true);
+  });
+
+  test("systems tools handle API errors and missing credentials", async () => {
+    const err = Object.assign(new Error("boom"), { isAxiosError: true, response: { status: 503 } });
+    const client = await setup({
+      getSystemDetails: jest.fn().mockRejectedValue(err),
+      getTechnicalData: jest.fn().mockRejectedValue(err),
+      getLastDataInput: jest.fn().mockRejectedValue(err),
+      getVirtualMeters: jest.fn().mockRejectedValue(err),
+      getVirtualMeterReadings: jest.fn().mockRejectedValue(err)
+    });
+
+    for (const [name, args] of [
+      ["get_system_details", { systemKey: "SYS1" }],
+      ["get_technical_data", { systemKey: "SYS1" }],
+      ["get_last_data_input", { systemKey: "SYS1" }],
+      ["get_virtual_meters", { systemKey: "SYS1" }],
+      ["get_virtual_meter_readings", { systemKey: "SYS1", deviceId: "vm1" }]
+    ] as const) {
+      const res = await client.callTool({ name, arguments: args });
+      expect(res.isError).toBe(true);
+      expect(JSON.stringify(res.content)).toContain("Service temporarily unavailable");
+    }
+
+    delete process.env.METEOCONTROL_API_KEY;
+    for (const [name, args] of [
+      ["get_system_details", { systemKey: "SYS1" }],
+      ["get_technical_data", { systemKey: "SYS1" }],
+      ["get_last_data_input", { systemKey: "SYS1" }],
+      ["get_virtual_meters", { systemKey: "SYS1" }],
+      ["get_virtual_meter_readings", { systemKey: "SYS1", deviceId: "vm1" }]
+    ] as const) {
+      const res = await client.callTool({ name, arguments: args });
+      expect(res.isError).toBe(true);
+      expect(JSON.stringify(res.content)).toContain("METEOCONTROL_API_KEY");
+    }
+  });
+
+  test("technical-data resource reads data, redacts systemKey in audit logs and maps API errors safely", async () => {
+    const getTechnicalData = jest
+      .fn()
+      .mockResolvedValueOnce({ nominalPower: 500 })
+      .mockRejectedValueOnce(
+        Object.assign(new Error("raw Bearer tok-secret"), {
+          isAxiosError: true,
+          response: { status: 403 },
+          config: { headers: { Authorization: "Bearer tok-secret" } }
+        })
+      );
+    const client = await setup({ getTechnicalData }, undefined, true);
+
+    const ok = await client.readResource({ uri: "vcom://systems/SECRET_SYS_9/technical-data" });
+    expect(JSON.parse((ok.contents[0] as { text: string }).text)).toEqual({ nominalPower: 500 });
+
+    const auditLines = consoleErrorSpy.mock.calls.map((call) => String(call[0]));
+    expect(auditLines.length).toBeGreaterThanOrEqual(2);
+    expect(auditLines.join("\n")).not.toContain("SECRET_SYS_9");
+    expect(auditLines.join("\n")).toContain("vcom://systems/{systemKey}/technical-data");
+
+    await expect(
+      client.readResource({ uri: "vcom://systems/SECRET_SYS_9/technical-data" })
+    ).rejects.toThrow("Access denied");
+  });
+
+  test("resources return plain text when credentials are missing and map systems API errors", async () => {
+    const getSystems = jest
+      .fn()
+      .mockRejectedValue(
+        Object.assign(new Error("raw err"), { isAxiosError: true, response: { status: 502 } })
+      );
+    const client = await setup({ getSystems });
+    await expect(client.readResource({ uri: "vcom://systems" })).rejects.toThrow(
+      "Service temporarily unavailable"
+    );
+
+    delete process.env.METEOCONTROL_PASSWORD;
+    const sysRes = await client.readResource({ uri: "vcom://systems" });
+    expect((sysRes.contents[0] as { text: string }).text).toContain("METEOCONTROL_PASSWORD");
+    const techRes = await client.readResource({ uri: "vcom://systems/SYS1/technical-data" });
+    expect((techRes.contents[0] as { text: string }).text).toContain("METEOCONTROL_PASSWORD");
+  });
+
+  test("withAuditLog logs error status on tool errors and truncates large array params", async () => {
+    const getBulkMeasurements = jest
+      .fn()
+      .mockRejectedValue(
+        Object.assign(new Error("bad gateway"), { isAxiosError: true, response: { status: 502 } })
+      );
+    const client = await setup({ getBulkMeasurements }, undefined, true);
+    const deviceIds = Array.from({ length: 25 }, (_, i) => `dev-${i}`);
+
+    const res = await client.callTool({
+      name: "get_bulk_measurements",
+      arguments: {
+        systemKey: "SYS1",
+        from: "2026-01-01",
+        to: "2026-01-02",
+        deviceIds
+      }
+    });
+    expect(res.isError).toBe(true);
+
+    const entries = consoleErrorSpy.mock.calls.map((c) => JSON.parse(String(c[0])));
+    const started = entries.find((e) => e.type === "TOOL_CALL" && e.status === "started");
+    const finished = entries.find((e) => e.type === "TOOL_CALL" && e.status !== "started");
+    const apiErr = entries.find((e) => e.type === "API_ERROR");
+
+    expect(started.params.systemKey).toBe("[REDACTED]");
+    expect(started.params.deviceIds).toHaveLength(21);
+    expect(started.params.deviceIds[20]).toBe("[...5 more]");
+    expect(finished.status).toBe("error");
+    expect(apiErr.duration).toBeUndefined();
+  });
+
+  test("missingCredentials option overrides process.env check", async () => {
+    delete process.env.METEOCONTROL_API_KEY;
+    const getSystems = jest.fn().mockResolvedValue([{ key: "OK" }]);
+    const client = await setup({ getSystems }, { enableWriteTools: false, missingCredentials: [] });
+    const ok = await client.callTool({ name: "get_systems", arguments: {} });
+    expect(ok.isError).toBeFalsy();
+    expect(getSystems).toHaveBeenCalledTimes(1);
+
+    const blockedClient = await setup(
+      { getSystems },
+      { enableWriteTools: false, missingCredentials: ["METEOCONTROL_API_KEY"] }
+    );
+    const blocked = await blockedClient.callTool({ name: "get_systems", arguments: {} });
+    expect(blocked.isError).toBe(true);
+    expect(JSON.stringify(blocked.content)).toContain("METEOCONTROL_API_KEY");
   });
 });

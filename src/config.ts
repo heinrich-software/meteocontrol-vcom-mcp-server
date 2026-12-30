@@ -39,6 +39,12 @@ function collectWarnings(env: NodeJS.ProcessEnv): string[] {
   if (logLevel !== undefined && !LOG_LEVELS.some((level) => level === logLevel)) {
     warnings.push(`LOG_LEVEL is not one of ${LOG_LEVELS.join(", ")}. Falling back to "info".`);
   }
+  const auditLog = nonEmpty(env.ENABLE_AUDIT_LOG);
+  if (auditLog !== undefined && auditLog !== "true" && auditLog !== "false") {
+    warnings.push(
+      'ENABLE_AUDIT_LOG must be exactly "true" or "false". Audit logging stays enabled.'
+    );
+  }
   const writeTools = nonEmpty(env.METEOCONTROL_ENABLE_WRITE_TOOLS);
   if (writeTools !== undefined && writeTools !== "true" && writeTools !== "false") {
     warnings.push(
