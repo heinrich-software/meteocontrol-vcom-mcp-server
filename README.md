@@ -208,6 +208,12 @@ Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the devel
 
 Questions, bug reports and feature requests: [GitHub issues](https://github.com/heinrich-software/meteocontrol-vcom-mcp-server/issues). Security issues: see [SECURITY.md](SECURITY.md).
 
+## Contributors
+
+- **[Eugen Heinrich](https://github.com/heinrich-software)** — Creator & Maintainer
+- **[AlpFrost AI](https://alpfrost.ai)** — Co-development (AI agents, workflow automation & custom software)
+- **[Privabo GmbH](https://privabo.com)** — Co-development (custom software & API integrations)
+
 ## License
 
 Distributed under the MIT License. See [LICENSE](LICENSE).

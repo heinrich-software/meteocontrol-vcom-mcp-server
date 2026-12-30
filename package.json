@@ -3,7 +3,20 @@
   "version": "1.1.2",
   "description": "MCP server for meteocontrol VCOM Cloud API — query solar/PV systems, devices, measurements, analytics, portfolios, alarms, forecasts, and tickets",
   "license": "MIT",
-  "author": "Eugen Heinrich",
+  "author": {
+    "name": "Eugen Heinrich",
+    "url": "https://github.com/heinrich-software"
+  },
+  "contributors": [
+    {
+      "name": "AlpFrost AI",
+      "url": "https://alpfrost.ai"
+    },
+    {
+      "name": "Privabo GmbH",
+      "url": "https://privabo.com"
+    }
+  ],
   "homepage": "https://github.com/heinrich-software/meteocontrol-vcom-mcp-server#readme",
   "bugs": {
     "url": "https://github.com/heinrich-software/meteocontrol-vcom-mcp-server/issues"
