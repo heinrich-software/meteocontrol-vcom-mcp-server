@@ -1,7 +1,7 @@
 name: Release
 on:
-  push:
-    tags: ["v*"]
+  release:
+    types: [published]
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -17,10 +17,25 @@ jobs:
         with:
           node-version: 24.x
           cache: npm
-      - run: npm ci
-      - name: Verify tag matches package.json version
-        shell: bash
+          registry-url: "https://registry.npmjs.org"
+      - name: Verify npm CLI supports OIDC trusted publishing (>= 11.5.1)
         run: |
-          test "${GITHUB_REF_NAME#v}" = "$(node -p "require('./package.json').version")" || { echo "Tag $GITHUB_REF_NAME does not match package.json version"; exit 1; }
+          node -e '
+            const v = require("node:child_process").execSync("npm -v").toString().trim().split(".").map(Number);
+            const ok = v[0] > 11 || (v[0] === 11 && (v[1] > 5 || (v[1] === 5 && v[2] >= 1)));
+            if (!ok) { console.error("npm >= 11.5.1 required, got " + v.join(".")); process.exit(1); }
+          '
+      - run: npm ci
+      - name: Verify release tag matches package.json version
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          test "${RELEASE_TAG#v}" = "$(node -p "require('./package.json').version")" || { echo "Release tag $RELEASE_TAG does not match package.json version"; exit 1; }
       - run: npm audit --omit=dev --audit-level=high
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test:ci
+      - run: npm run test:smoke-script
+      - run: npm run build
       - run: npm publish --access public
