@@ -18,6 +18,8 @@ The server reads data from the VCOM Cloud API: systems, devices, measurements, p
 
 ## Step 1: Get VCOM API access
 
+> Already have a VCOM API key and a VCOM user account? Skip to [Step 2](#step-2-install-nodejs).
+
 ### Prerequisites
 
 - You must be an existing VCOM partner.
@@ -25,12 +27,14 @@ The server reads data from the VCOM Cloud API: systems, devices, measurements, p
 
 ### Create the API key
 
-Create the key in VCOM at portfolio level.
+Create the key in VCOM at portfolio level (not inside an individual system).
 
-1. In VCOM, open "Portfolio settings" > "Administration" > "VCOM API".
+1. In VCOM at the portfolio level (Home icon), open **Portfolio settings** (gear icon) > **Administration** > **VCOM API**.
 2. Enter a description.
 3. Select an API plan.
 4. Select "Create paid API key".
+
+If you do not see the **VCOM API** entry, check that you are at the portfolio level and signed in with a VCOM partner account that has the **User group administrator** role.
 
 The key is charged to your account. A key applies to all systems in the portfolio.
 
@@ -68,21 +72,30 @@ Sources: [VCOM API (help center)](https://help-center.meteocontrol.com/en/vcom-c
 
 ## Step 2: Install Node.js
 
+> Only needed if Node.js 22 or newer is not installed yet.
+
+First check whether a compatible version is already installed:
+
+1. Open a terminal window (Terminal on macOS, Command Prompt or PowerShell on Windows).
+2. Run `node --version`.
+3. If the output starts with `v22` or a higher number, skip the rest of this step and continue with [Step 3](#step-3-add-the-server-to-your-mcp-client).
+
+If `node` is not found or the version is older than `v22`:
+
 1. Download the LTS version of Node.js (22 or newer) from <https://nodejs.org>.
 2. Run the installer.
-3. Open a new terminal window (Terminal on macOS, Command Prompt or PowerShell on Windows).
-4. Run `node --version`. The output must start with `v22` or a higher number.
+3. Open a new terminal window and run `node --version` again to confirm it starts with `v22` or higher.
 
-`npx` is part of Node.js. You do not install it separately.
+`npx` is included with Node.js. You do not need to install it separately.
 
 ## Step 3: Add the server to your MCP client
 
 The steps below use Claude Desktop. For other clients, see [Other MCP clients](#other-mcp-clients).
 
-1. Open the Claude Desktop configuration file:
+1. Open the Claude Desktop configuration file (create it if it does not exist yet):
    - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
    - Windows: `%APPDATA%\Claude\claude_desktop_config.json`
-2. Add the server to the `mcpServers` object. Replace the three placeholder values.
+2. Add the `"meteocontrol"` entry to the `mcpServers` object (keep any other servers you already have) and replace the three placeholder values.
 
    ```json
    {
