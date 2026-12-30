@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { jsonResult } from "../toolResult";
 import {
@@ -72,22 +72,22 @@ export function registerDeviceTools(
       title: "List devices",
       description:
         "List the devices of one type in a system, or return the details of one device when deviceId is set. Get systemKey from get_systems; the returned device IDs are the inputs of the other device tools.",
-      inputSchema: {
+      inputSchema: z.object({
         systemKey: systemKeySchema,
         deviceType: deviceTypeField,
         deviceId: deviceIdField
           .optional()
           .describe("Optional device ID from this tool's list. Omit it to list all devices.")
-      },
+      }),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, deviceType, deviceId }, extra) => {
+    async ({ systemKey, deviceType, deviceId }, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
       return withAuditLog("get_devices", { systemKey, deviceType, deviceId }, async () => {
         try {
-          const options = { signal: extra.signal };
+          const options = { signal: reqCtx.mcpReq.signal };
           const data = deviceId
             ? await client.getDevice(systemKey, deviceType, deviceId, options)
             : await client.getDevices(systemKey, deviceType, options);
@@ -105,14 +105,14 @@ export function registerDeviceTools(
       title: "List device abbreviations",
       description:
         "List the measurement abbreviation IDs a device provides. Get systemKey from get_systems and the device ID from get_devices; use the abbreviations in get_device_measurements.",
-      inputSchema: {
+      inputSchema: z.object({
         systemKey: systemKeySchema,
         deviceType: deviceTypeField,
         deviceId: deviceIdField
-      },
+      }),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, deviceType, deviceId }, extra) => {
+    async ({ systemKey, deviceType, deviceId }, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
@@ -122,7 +122,7 @@ export function registerDeviceTools(
         async () => {
           try {
             const data = await client.getDeviceAbbreviations(systemKey, deviceType, deviceId, {
-              signal: extra.signal
+              signal: reqCtx.mcpReq.signal
             });
             return jsonResult(data);
           } catch (error) {
@@ -139,7 +139,7 @@ export function registerDeviceTools(
       title: "Get device measurements",
       description:
         "Get measurements of selected devices and abbreviations for a time range. Get systemKey from get_systems, device IDs from get_devices and abbreviations from get_device_abbreviations. Max 10 devices and 5 abbreviations. Max span depends on resolution: 1 day (minute), 31 days (interval to hour), 60 days (day), 1 year (month), unlimited (year); statuses allow 24 hours and no resolution.",
-      inputSchema: {
+      inputSchema: z.object({
         systemKey: systemKeySchema,
         deviceType: deviceTypeField,
         deviceIds: deviceIdsSchema.describe("1–10 device IDs from get_devices."),
@@ -153,10 +153,10 @@ export function registerDeviceTools(
           .describe(
             "Data resolution, defaults to interval. 'minute' only works on blue'Log XM/XC with firmware 2.0 or higher. Not allowed for statuses."
           )
-      },
+      }),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, deviceType, deviceIds, abbreviations, from, to, resolution }, extra) => {
+    async ({ systemKey, deviceType, deviceIds, abbreviations, from, to, resolution }, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
       const invalid = deviceRangeError(rangeError, {
@@ -179,7 +179,9 @@ export function registerDeviceTools(
       };
       return withAuditLog("get_device_measurements", params, async () => {
         try {
-          const data = await client.getDeviceMeasurements(params, { signal: extra.signal });
+          const data = await client.getDeviceMeasurements(params, {
+            signal: reqCtx.mcpReq.signal
+          });
           return jsonResult(data);
         } catch (error) {
           return handleApiError(error, "get_device_measurements", "get_device_measurements");
@@ -194,7 +196,7 @@ export function registerDeviceTools(
       title: "Get device bulk measurements",
       description:
         "Get measurements of many devices of one type in one call, grouped by timestamp. Get systemKey from get_systems, device IDs from get_devices and abbreviations from get_device_abbreviations. The time range is at most 24 hours; at most 50 device IDs and 20 abbreviations.",
-      inputSchema: {
+      inputSchema: z.object({
         systemKey: systemKeySchema,
         deviceType: deviceTypeField,
         from: dateSchema.describe("Start date/time in YYYY-MM-DD or ISO 8601 format."),
@@ -220,10 +222,10 @@ export function registerDeviceTools(
           .describe(
             "Only return these 1–20 abbreviation IDs from get_device_abbreviations. Omit for all."
           )
-      },
+      }),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, deviceType, from, to, resolution, deviceIds, abbreviations }, extra) => {
+    async ({ systemKey, deviceType, from, to, resolution, deviceIds, abbreviations }, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
       const invalid = deviceRangeError(rangeError, {
@@ -246,7 +248,9 @@ export function registerDeviceTools(
       };
       return withAuditLog("get_device_bulk_measurements", params, async () => {
         try {
-          const data = await client.getDeviceBulkMeasurements(params, { signal: extra.signal });
+          const data = await client.getDeviceBulkMeasurements(params, {
+            signal: reqCtx.mcpReq.signal
+          });
           return jsonResult(data);
         } catch (error) {
           return handleApiError(

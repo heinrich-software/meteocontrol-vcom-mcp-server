@@ -1,6 +1,6 @@
 import { VcomClient } from "../api/vcomClient";
 import { Logger, getSafeErrorMessage, sanitizeErrorMessage } from "../utils/logger";
-import { QuotaExhaustedError, isResponseTooLarge } from "../api/HttpSession";
+import { HttpError, QuotaExhaustedError, isResponseTooLarge } from "../api/HttpSession";
 import { isAbortError } from "../api/abort";
 import { isValidRange, spanError } from "../validation";
 
@@ -53,20 +53,29 @@ export function mapApiError(error: unknown): MappedApiError {
         "Response exceeded the size limit. Please narrow the date range or request fewer measurement types."
     };
   }
+  if (error instanceof HttpError) {
+    if (error.status !== undefined) {
+      return { statusCode: error.status, message: getSafeErrorMessage(error.status) };
+    }
+    if (error.isNetworkError) {
+      return { message: "Network error: No response received from MeteoControl API." };
+    }
+    return { message: sanitizeErrorMessage(error) };
+  }
   if (error && typeof error === "object" && "response" in error) {
-    const axiosError = error as {
+    const httpLikeError = error as {
       response?: { status: number };
       request?: unknown;
       message?: string;
     };
-    if (axiosError.response) {
-      const statusCode = axiosError.response.status;
+    if (httpLikeError.response) {
+      const statusCode = httpLikeError.response.status;
       return { statusCode, message: getSafeErrorMessage(statusCode) };
     }
-    if (axiosError.request) {
+    if (httpLikeError.request) {
       return { message: "Network error: No response received from MeteoControl API." };
     }
-    if (axiosError.message) {
+    if (httpLikeError.message) {
       return { message: sanitizeErrorMessage(error) };
     }
   }

@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { numericIdSchema, systemKeySchema } from "./validation";
 
@@ -96,7 +96,7 @@ export function registerPrompts(server: McpServer): void {
       title: "System health check",
       description:
         "Check one system: last data input, open alarms, open tickets and today's energy against the simulation.",
-      argsSchema: { systemKey: systemKeySchema }
+      argsSchema: z.object({ systemKey: systemKeySchema })
     },
     ({ systemKey }) => userMessage(healthCheckText(systemKey))
   );
@@ -107,7 +107,7 @@ export function registerPrompts(server: McpServer): void {
       title: "Monthly performance report",
       description:
         "Report one month for a system: energy, performance ratio and availability against the KPI targets, plus the tickets of the month.",
-      argsSchema: { systemKey: systemKeySchema, month: monthSchema }
+      argsSchema: z.object({ systemKey: systemKeySchema, month: monthSchema })
     },
     ({ systemKey, month }) => userMessage(monthlyReportText(systemKey, month))
   );
@@ -118,7 +118,9 @@ export function registerPrompts(server: McpServer): void {
       title: "Investigate ticket",
       description:
         "Investigate a ticket: load it with all details, find the related alarms and inspect the device data around the outage.",
-      argsSchema: { ticketId: numericIdSchema("ticketId").describe("The numeric ticket ID.") }
+      argsSchema: z.object({
+        ticketId: numericIdSchema("ticketId").describe("The numeric ticket ID.")
+      })
     },
     ({ ticketId }) => userMessage(investigateTicketText(ticketId))
   );

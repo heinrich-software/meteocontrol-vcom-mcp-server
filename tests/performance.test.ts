@@ -1,38 +1,43 @@
 import { VcomClient } from "../src/api/vcomClient";
-import axios from "axios";
+import { BASE_URL } from "../src/api/HttpSession";
 
-jest.mock("axios");
-const mockedAxios = axios as jest.Mocked<typeof axios>;
+function jsonResponse(data: unknown): Response {
+  return new Response(JSON.stringify(data), {
+    status: 200,
+    headers: { "content-type": "application/json" }
+  });
+}
 
 describe("Performance Benchmark", () => {
   let client: VcomClient;
+  let fetchMock: jest.SpyInstance;
+  let apiLatencyMs: number;
   const apiKey = "test-api-key";
 
-  const mockClientInstance = {
-    get: jest.fn().mockImplementation(() => {
-      // Simulate network delay
-      return new Promise((resolve) => setTimeout(() => resolve({ data: { data: [] } }), 100));
-    }),
-    interceptors: {
-      request: { use: jest.fn(), eject: jest.fn() },
-      response: { use: jest.fn(), eject: jest.fn() }
-    }
-  };
+  function apiCalls() {
+    return fetchMock.mock.calls.filter(([url]) => String(url) !== `${BASE_URL}/login`);
+  }
 
   beforeEach(() => {
-    mockClientInstance.get.mockClear();
-    mockedAxios.post.mockResolvedValue({ data: { access_token: "test-token", expires_in: 3600 } });
-    mockedAxios.create.mockReturnValue(
-      mockClientInstance as unknown as ReturnType<typeof axios.create>
-    );
+    apiLatencyMs = 100;
+    fetchMock = jest.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url === `${BASE_URL}/login`) {
+        return Promise.resolve(jsonResponse({ access_token: "test-token", expires_in: 3600 }));
+      }
+      return new Promise((resolve) =>
+        setTimeout(() => resolve(jsonResponse({ data: {} })), apiLatencyMs)
+      );
+    });
     client = new VcomClient(apiKey, {
       minInterval: 500,
       username: "offline-test-user",
       password: "offline-test-password"
-    }); // Faster interval for tests
+    });
   });
 
   afterEach(() => {
+    fetchMock.mockRestore();
     jest.useRealTimers();
   });
 
@@ -60,14 +65,12 @@ describe("Performance Benchmark", () => {
     await jest.advanceTimersByTimeAsync(1);
     await pending;
     expect(resolved).toBe(true);
-    expect(mockClientInstance.get).toHaveBeenCalledTimes(requestCount);
+    expect(apiCalls()).toHaveLength(requestCount);
   });
 
   it("overlaps parallel independent calls while spacing dispatches by minInterval", async () => {
     jest.useFakeTimers();
-    mockClientInstance.get.mockImplementation(
-      () => new Promise((resolve) => setTimeout(() => resolve({ data: [] }), 800))
-    );
+    apiLatencyMs = 800;
 
     let resolved = false;
     const pending = Promise.all([
@@ -85,6 +88,6 @@ describe("Performance Benchmark", () => {
     await jest.advanceTimersByTimeAsync(1);
     await pending;
     expect(resolved).toBe(true);
-    expect(mockClientInstance.get).toHaveBeenCalledTimes(3);
+    expect(apiCalls()).toHaveLength(3);
   });
 });

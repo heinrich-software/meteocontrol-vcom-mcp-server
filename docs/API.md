@@ -550,7 +550,7 @@ The wait before a retry is `1000 ms * 2^(attempt-1)` with plus or minus 25% jitt
 
 ## Cancellation
 
-When the MCP client cancels a request, the server stops local waits for authentication, throttle, minute-window reset and retry backoff without reserving ghost throttle slots. GET requests also pass the signal to Axios and can be aborted in flight. POST and PATCH pass the signal only to local waits; once sent, a write can complete even if its caller has cancelled. The tool handler maps a local abort to an error result (`Error in <tool>: Request cancelled.`), but MCP cancellation does not guarantee that the client receives that result. A cancelled call is not retried. Remaining calls in a multi-request operation are not sent after cancellation.
+When the MCP client cancels a request, the server stops local waits for authentication, throttle, minute-window reset and retry backoff without reserving ghost throttle slots. GET requests also pass the signal to native `fetch` and can be aborted in flight. POST and PATCH pass the signal only to local waits; once sent, a write can complete even if its caller has cancelled. The tool handler maps a local abort to an error result (`Error in <tool>: Request cancelled.`), but MCP cancellation does not guarantee that the client receives that result. A cancelled call is not retried. Remaining calls in a multi-request operation are not sent after cancellation.
 
 A cache load or login is shared by all callers. If one caller cancels, that caller stops waiting and the load continues for the others.
 

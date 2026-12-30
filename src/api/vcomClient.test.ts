@@ -1,41 +1,42 @@
-import { VcomClient, VcomClientConfig } from "./vcomClient";
-import axios, { AxiosError } from "axios";
+import { VcomClient } from "./vcomClient";
+import { BASE_URL, HttpError } from "./HttpSession";
 
-jest.mock("axios");
-const mockedAxios = axios as jest.Mocked<typeof axios>;
+function jsonResponse(data: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json", ...headers }
+  });
+}
 
 describe("VcomClient", () => {
   let client: VcomClient;
+  let fetchMock: jest.SpyInstance;
   const apiKey = "test-api-key";
 
-  const mockClientInstance = {
-    get: jest.fn(),
-    post: jest.fn(),
-    patch: jest.fn(),
-    interceptors: {
-      request: { use: jest.fn(), eject: jest.fn() },
-      response: { use: jest.fn(), eject: jest.fn() }
-    }
-  };
+  function mockApi(
+    handler: (url: string, init: RequestInit | undefined) => Promise<Response> | Response
+  ) {
+    fetchMock.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url === `${BASE_URL}/login`) {
+        return Promise.resolve(jsonResponse({ access_token: "test-token", expires_in: 3600 }));
+      }
+      return Promise.resolve(handler(url, init));
+    });
+  }
+
+  function apiCalls() {
+    return fetchMock.mock.calls.filter(([url]) => String(url) !== `${BASE_URL}/login`);
+  }
 
   beforeEach(() => {
-    mockedAxios.create.mockReturnValue(
-      mockClientInstance as unknown as ReturnType<typeof axios.create>
-    );
-    mockedAxios.isAxiosError.mockImplementation((error): error is AxiosError => {
-      return error && typeof error === "object" && "isAxiosError" in error;
-    });
-    mockedAxios.post.mockResolvedValue({ data: { access_token: "test-token", expires_in: 3600 } });
+    fetchMock = jest.spyOn(globalThis, "fetch");
+    mockApi(() => jsonResponse({}));
     client = new VcomClient(apiKey, { username: "test-user", password: "test-password" });
   });
 
   afterEach(() => {
-    jest.clearAllMocks();
-    mockClientInstance.post.mockReset();
-    mockClientInstance.get.mockReset();
-    mockClientInstance.patch.mockReset();
-    // Default mock for login
-    mockedAxios.post.mockResolvedValue({ data: { access_token: "test-token" } });
+    fetchMock.mockRestore();
   });
 
   describe("Throttling", () => {
@@ -48,69 +49,44 @@ describe("VcomClient", () => {
     });
 
     it("should delay subsequent requests", async () => {
-      mockClientInstance.get.mockResolvedValue({ data: {} });
+      mockApi(() => jsonResponse({}));
 
       const both = Promise.all([client.getLastDataInput("A"), client.getLastDataInput("A")]);
 
       await jest.advanceTimersByTimeAsync(0);
       await Promise.resolve();
       await Promise.resolve();
-      expect(mockClientInstance.get).toHaveBeenCalledTimes(1);
+      expect(apiCalls()).toHaveLength(1);
 
-      // Default minInterval is 2000ms
       await jest.advanceTimersByTimeAsync(1999);
-      expect(mockClientInstance.get).toHaveBeenCalledTimes(1);
+      expect(apiCalls()).toHaveLength(1);
 
       await jest.advanceTimersByTimeAsync(1);
-      expect(mockClientInstance.get).toHaveBeenCalledTimes(2);
+      expect(apiCalls()).toHaveLength(2);
       await both;
     });
   });
 
   describe("Configuration", () => {
-    it("VcomClient creates exactly one axios instance", () => {
-      mockedAxios.create.mockClear();
-      new VcomClient(apiKey, { username: "test-user", password: "test-password" });
-      expect(mockedAxios.create).toHaveBeenCalledTimes(1);
-    });
-
-    it("should use default config when not provided", () => {
-      const _defaultClient = new VcomClient(apiKey, {
+    it("shares one session and token across all domain methods", async () => {
+      const sharedClient = new VcomClient(apiKey, {
+        minInterval: 0,
         username: "test-user",
         password: "test-password"
       });
-      expect(mockedAxios.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          timeout: 30000
-        })
+      await sharedClient.getSystems();
+      await sharedClient.getTickets({});
+      const loginCalls = fetchMock.mock.calls.filter(
+        ([url]) => String(url) === `${BASE_URL}/login`
       );
-    });
-
-    it("should use custom config when provided", () => {
-      const customConfig: VcomClientConfig = {
-        timeout: 60000,
-        maxRetries: 5,
-        retryBaseDelay: 2000
-      };
-      new VcomClient(apiKey, { ...customConfig, username: "test-user", password: "test-password" });
-      expect(mockedAxios.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          timeout: 60000
-        })
-      );
+      expect(loginCalls).toHaveLength(1);
     });
   });
 
   describe("Retry Logic", () => {
     it("should retry on 429 status code", async () => {
-      const error429 = {
-        isAxiosError: true,
-        response: { status: 429 }
-      };
-
-      mockClientInstance.get
-        .mockRejectedValueOnce(error429)
-        .mockResolvedValueOnce({ data: { success: true } });
+      let count = 0;
+      mockApi(() => (++count === 1 ? jsonResponse({}, 429) : jsonResponse({ success: true })));
 
       const clientWithRetry = new VcomClient(apiKey, {
         maxRetries: 3,
@@ -121,20 +97,13 @@ describe("VcomClient", () => {
       });
 
       const result = await clientWithRetry.getSystems();
-
-      expect(mockClientInstance.get).toHaveBeenCalledTimes(2);
+      expect(apiCalls()).toHaveLength(2);
       expect(result).toEqual({ success: true });
     });
 
     it("should retry on 500 status code", async () => {
-      const error500 = {
-        isAxiosError: true,
-        response: { status: 500 }
-      };
-
-      mockClientInstance.get
-        .mockRejectedValueOnce(error500)
-        .mockResolvedValueOnce({ data: { success: true } });
+      let count = 0;
+      mockApi(() => (++count === 1 ? jsonResponse({}, 500) : jsonResponse({ success: true })));
 
       const clientWithRetry = new VcomClient(apiKey, {
         maxRetries: 3,
@@ -145,18 +114,12 @@ describe("VcomClient", () => {
       });
 
       const result = await clientWithRetry.getSystems();
-
-      expect(mockClientInstance.get).toHaveBeenCalledTimes(2);
+      expect(apiCalls()).toHaveLength(2);
       expect(result).toEqual({ success: true });
     });
 
     it("should not retry on 400 status code", async () => {
-      const error400 = {
-        isAxiosError: true,
-        response: { status: 400 }
-      };
-
-      mockClientInstance.get.mockRejectedValue(error400);
+      mockApi(() => jsonResponse({}, 400));
 
       const clientWithRetry = new VcomClient(apiKey, {
         maxRetries: 3,
@@ -165,17 +128,12 @@ describe("VcomClient", () => {
         password: "test-password"
       });
 
-      await expect(clientWithRetry.getSystems()).rejects.toEqual(error400);
-      expect(mockClientInstance.get).toHaveBeenCalledTimes(1);
+      await expect(clientWithRetry.getSystems()).rejects.toThrow(HttpError);
+      expect(apiCalls()).toHaveLength(1);
     });
 
     it("should stop retrying after max attempts", async () => {
-      const error500 = {
-        isAxiosError: true,
-        response: { status: 500 }
-      };
-
-      mockClientInstance.get.mockRejectedValue(error500);
+      mockApi(() => jsonResponse({}, 500));
 
       const clientWithRetry = new VcomClient(apiKey, {
         maxRetries: 2,
@@ -185,19 +143,16 @@ describe("VcomClient", () => {
         password: "test-password"
       });
 
-      await expect(clientWithRetry.getSystems()).rejects.toEqual(error500);
-      expect(mockClientInstance.get).toHaveBeenCalledTimes(2);
+      await expect(clientWithRetry.getSystems()).rejects.toThrow(HttpError);
+      expect(apiCalls()).toHaveLength(2);
     });
 
     it("should retry on network errors (no response)", async () => {
-      const networkError = {
-        isAxiosError: true,
-        message: "Network Error"
-      };
-
-      mockClientInstance.get
-        .mockRejectedValueOnce(networkError)
-        .mockResolvedValueOnce({ data: { success: true } });
+      let count = 0;
+      mockApi(() => {
+        if (++count === 1) return Promise.reject(new TypeError("fetch failed"));
+        return jsonResponse({ success: true });
+      });
 
       const clientWithRetry = new VcomClient(apiKey, {
         maxRetries: 3,
@@ -208,8 +163,7 @@ describe("VcomClient", () => {
       });
 
       const result = await clientWithRetry.getSystems();
-
-      expect(mockClientInstance.get).toHaveBeenCalledTimes(2);
+      expect(apiCalls()).toHaveLength(2);
       expect(result).toEqual({ success: true });
     });
   });
@@ -217,33 +171,24 @@ describe("VcomClient", () => {
   describe("Systems & Technical Data", () => {
     it("getSystems should fetch systems", async () => {
       const mockData = [{ key: "sys1" }];
-      mockClientInstance.get.mockResolvedValue({ data: mockData });
+      mockApi(() => jsonResponse(mockData));
       const result = await client.getSystems();
-      expect(mockClientInstance.get.mock.calls[0]).toEqual([
-        "/systems",
-        expect.objectContaining({ params: {}, _dispatchReady: true, signal: undefined })
-      ]);
+      expect(apiCalls()[0][0]).toBe(`${BASE_URL}/systems`);
       expect(result).toEqual(mockData);
     });
 
     it("getTechnicalData should fetch data", async () => {
       const mockData = { serials: ["123"] };
-      mockClientInstance.get.mockResolvedValue({ data: mockData });
+      mockApi(() => jsonResponse(mockData));
       const result = await client.getTechnicalData("sys1");
-      expect(mockClientInstance.get.mock.calls[0]).toEqual([
-        "/systems/sys1/technical-data",
-        expect.objectContaining({ params: {}, _dispatchReady: true, signal: undefined })
-      ]);
+      expect(apiCalls()[0][0]).toBe(`${BASE_URL}/systems/sys1/technical-data`);
       expect(result).toEqual(mockData);
     });
 
     it("should encode special characters in systemKey", async () => {
-      mockClientInstance.get.mockResolvedValue({ data: {} });
+      mockApi(() => jsonResponse({}));
       await client.getTechnicalData("sys/1&2");
-      expect(mockClientInstance.get.mock.calls[0]).toEqual([
-        "/systems/sys%2F1%262/technical-data",
-        expect.objectContaining({ params: {}, _dispatchReady: true, signal: undefined })
-      ]);
+      expect(apiCalls()[0][0]).toBe(`${BASE_URL}/systems/sys%2F1%262/technical-data`);
     });
   });
 
@@ -252,7 +197,7 @@ describe("VcomClient", () => {
       const mockResponse = {
         data: { "1_1_1": [{ timestamp: "2023-01-01T00:00:00", value: 10 }] }
       };
-      mockClientInstance.get.mockResolvedValue({ data: mockResponse });
+      mockApi(() => jsonResponse(mockResponse));
       const result = await client.getMeasurements({
         systemKey: "sys1",
         startDate: "2023-01-01",
@@ -267,7 +212,7 @@ describe("VcomClient", () => {
       const mockResponse = {
         data: { "1_1_1": [{ timestamp: "2023-01-01T00:00:00", value: "42.5" }] }
       };
-      mockClientInstance.get.mockResolvedValue({ data: mockResponse });
+      mockApi(() => jsonResponse(mockResponse));
       const result = await client.getMeasurements({
         systemKey: "sys1",
         startDate: "2023-01-01",
@@ -289,7 +234,7 @@ describe("VcomClient", () => {
           ]
         }
       };
-      mockClientInstance.get.mockResolvedValue({ data: mockResponse });
+      mockApi(() => jsonResponse(mockResponse));
       const result = await client.getMeasurements({
         systemKey: "A",
         startDate: "2023-01-01",
@@ -301,104 +246,77 @@ describe("VcomClient", () => {
 
     it("getBulkMeasurements should fetch raw bulk data", async () => {
       const mockData = { values: [] };
-      mockClientInstance.get.mockResolvedValue({ data: mockData });
+      mockApi(() => jsonResponse(mockData));
       const result = await client.getBulkMeasurements({
         systemKey: "sys1",
         from: "2023",
         to: "2024"
       });
-      expect(mockClientInstance.get.mock.calls[0]).toEqual([
-        "/systems/sys1/bulk/measurements",
-        expect.objectContaining({
-          params: expect.objectContaining({ from: "2023", to: "2024" }),
-          _dispatchReady: true,
-          signal: undefined
-        })
-      ]);
+      expect(apiCalls()[0][0]).toBe(`${BASE_URL}/systems/sys1/bulk/measurements?from=2023&to=2024`);
       expect(result).toEqual(mockData);
     });
   });
 
   describe("Tickets", () => {
     it("getTickets should fetch tickets", async () => {
-      mockClientInstance.get.mockResolvedValue({ data: [] });
+      mockApi(() => jsonResponse([]));
       await client.getTickets({});
-      expect(mockClientInstance.get.mock.calls[0]).toEqual([
-        "/tickets",
-        expect.objectContaining({
-          params: expect.objectContaining({ status: undefined }),
-          _dispatchReady: true,
-          signal: undefined
-        })
-      ]);
+      expect(apiCalls()[0][0]).toBe(`${BASE_URL}/tickets`);
     });
 
     it("createTicket should post data", async () => {
-      mockClientInstance.post.mockResolvedValue({ data: { id: "tk1" } });
+      mockApi(() => jsonResponse({ id: "tk1" }));
       await client.createTicket({
         systemKey: "sys1",
         designation: "Test",
         createdAt: "2026-01-01T00:00:00.000Z"
       });
-      expect(mockClientInstance.post.mock.calls[0]).toEqual([
-        "/tickets",
-        expect.objectContaining({ systemKey: "sys1", designation: "Test" }),
-        expect.objectContaining({ _dispatchReady: true, _dispatchSignal: undefined })
-      ]);
+      const [url, init] = apiCalls()[0];
+      expect(url).toBe(`${BASE_URL}/tickets`);
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        systemKey: "sys1",
+        designation: "Test"
+      });
     });
 
     it("updateTicket should patch data", async () => {
-      mockClientInstance.patch.mockResolvedValue({ data: { id: "tk1", status: "closed" } });
+      mockApi(() => jsonResponse({ id: "tk1", status: "closed" }));
       await client.updateTicket({ ticketId: "tk1", status: "closed" });
-      expect(mockClientInstance.patch.mock.calls[0]).toEqual([
-        "/tickets/tk1",
-        { status: "closed" },
-        expect.objectContaining({ _dispatchReady: true, _dispatchSignal: undefined })
-      ]);
+      const [url, init] = apiCalls()[0];
+      expect(url).toBe(`${BASE_URL}/tickets/tk1`);
+      expect(init.method).toBe("PATCH");
+      expect(JSON.parse(String(init.body))).toEqual({ status: "closed" });
     });
   });
 
   describe("Virtual Meters", () => {
     it("getVirtualMeters should fetch meters", async () => {
-      mockClientInstance.get.mockResolvedValue({ data: [] });
+      mockApi(() => jsonResponse([]));
       await client.getVirtualMeters("sys1");
-      expect(mockClientInstance.get.mock.calls[0]).toEqual([
-        "/systems/sys1/virtual-meters",
-        expect.objectContaining({ params: {}, _dispatchReady: true, signal: undefined })
-      ]);
+      expect(apiCalls()[0][0]).toBe(`${BASE_URL}/systems/sys1/virtual-meters`);
     });
 
     it("getVirtualMeterReadings should fetch readings", async () => {
-      mockClientInstance.get.mockResolvedValue({ data: [] });
+      mockApi(() => jsonResponse([]));
       await client.getVirtualMeterReadings({ systemKey: "sys1", deviceId: "dev1" });
-      expect(mockClientInstance.get.mock.calls[0]).toEqual([
-        "/systems/sys1/virtual-meters/dev1/readings",
-        expect.objectContaining({
-          params: { from: undefined, to: undefined, type: undefined },
-          _dispatchReady: true,
-          signal: undefined
-        })
-      ]);
+      expect(apiCalls()[0][0]).toBe(`${BASE_URL}/systems/sys1/virtual-meters/dev1/readings`);
     });
   });
 
   describe("Analytics & Forecasts", () => {
     it("getSatelliteIrradiance should fetch data", async () => {
-      mockClientInstance.get.mockResolvedValue({ data: {} });
+      mockApi(() => jsonResponse({}));
       await client.getSatelliteIrradiance({ systemKey: "sys1", from: "2023", to: "2024" });
-      expect(mockClientInstance.get).toHaveBeenCalledWith(
-        "/systems/sys1/satellite/irradiance",
-        expect.any(Object)
+      expect(apiCalls()[0][0]).toBe(
+        `${BASE_URL}/systems/sys1/satellite/irradiance?from=2023&to=2024`
       );
     });
 
     it("getForecast should fetch forecast", async () => {
-      mockClientInstance.get.mockResolvedValue({ data: {} });
+      mockApi(() => jsonResponse({}));
       await client.getForecast({ systemKey: "sys1" });
-      expect(mockClientInstance.get).toHaveBeenCalledWith(
-        "/systems/sys1/forecasts/forecast",
-        expect.any(Object)
-      );
+      expect(apiCalls()[0][0]).toBe(`${BASE_URL}/systems/sys1/forecasts/forecast?format=json`);
     });
   });
 });

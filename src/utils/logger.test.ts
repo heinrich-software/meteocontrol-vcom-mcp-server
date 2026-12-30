@@ -163,8 +163,8 @@ describe("sanitizeErrorMessage", () => {
 
 describe("sanitizeErrorCause", () => {
   it("keeps only name, sanitized message, code and status without raw request data", () => {
-    const axiosLike = Object.assign(new Error("Failed Bearer secret-tok at /Users/me/app.ts"), {
-      name: "AxiosError",
+    const rawHttpError = Object.assign(new Error("Failed Bearer secret-tok at /Users/me/app.ts"), {
+      name: "HttpClientError",
       code: "ERR_BAD_REQUEST",
       response: { status: 401 },
       config: {
@@ -173,14 +173,14 @@ describe("sanitizeErrorCause", () => {
       }
     });
 
-    const cause = sanitizeErrorCause(axiosLike) as Error & {
+    const cause = sanitizeErrorCause(rawHttpError) as Error & {
       code?: string;
       status?: number;
       config?: unknown;
     };
 
     expect(cause).toBeInstanceOf(Error);
-    expect(cause.name).toBe("AxiosError");
+    expect(cause.name).toBe("HttpClientError");
     expect(cause.message).toBe("Failed Bearer [REDACTED] at [path]");
     expect(cause.code).toBe("ERR_BAD_REQUEST");
     expect(cause.status).toBe(401);

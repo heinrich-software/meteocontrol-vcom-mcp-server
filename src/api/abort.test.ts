@@ -15,7 +15,7 @@ describe("abort helpers", () => {
     expect(error.message).toBe("Request cancelled.");
   });
 
-  it("recognizes abort and axios cancel errors only", () => {
+  it("recognizes abort and cancel errors only", () => {
     expect(isAbortError(createAbortError())).toBe(true);
     expect(isAbortError({ name: "CanceledError" })).toBe(true);
     expect(isAbortError({ code: "ERR_CANCELED" })).toBe(true);

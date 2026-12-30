@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { jsonResult } from "../toolResult";
 import { datetimeSchema, numericIdSchema, systemKeySchema, uniqueFilter } from "../validation";
@@ -28,7 +28,7 @@ export function registerAlarmTools(
       title: "List alarms",
       description:
         "List VCOM alarms (open by default) with type, component, severity, start, duration, affected power and losses. systemKey values come from get_systems and ticket IDs from get_tickets. Returns at most the 1000 most recently updated alarms, so narrow with systemKey, status, severity or time filters. All filters are optional; arrays match any given value.",
-      inputSchema: {
+      inputSchema: z.object({
         systemKey: z
           .array(systemKeySchema)
           .min(1)
@@ -59,10 +59,10 @@ export function registerAlarmTools(
         lastChangedTo: datetimeFilter("lastChangedAt[to]"),
         startedFrom: datetimeFilter("startedAt[from]"),
         startedTo: datetimeFilter("startedAt[to]")
-      },
+      }),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async (filters, extra) => {
+    async (filters, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
@@ -79,7 +79,7 @@ export function registerAlarmTools(
 
       return withAuditLog("get_alarms", { ...filters }, async () => {
         try {
-          const alarms = await client.getAlarms(filters, { signal: extra.signal });
+          const alarms = await client.getAlarms(filters, { signal: reqCtx.mcpReq.signal });
           return jsonResult(alarms);
         } catch (error) {
           return handleApiError(error, "get_alarms", "get_alarms");
@@ -94,20 +94,20 @@ export function registerAlarmTools(
       title: "Get alarm",
       description:
         "Get one VCOM alarm with component, severity, status, duration, losses and closing details. The alarm ID comes from get_alarms.",
-      inputSchema: {
+      inputSchema: z.object({
         alarmId: numericIdSchema("alarmId").describe(
           "The numeric ID of the alarm from get_alarms (digits only)."
         )
-      },
+      }),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ alarmId }, extra) => {
+    async ({ alarmId }, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
       return withAuditLog("get_alarm", { alarmId }, async () => {
         try {
-          const alarm = await client.getAlarm(alarmId, { signal: extra.signal });
+          const alarm = await client.getAlarm(alarmId, { signal: reqCtx.mcpReq.signal });
           return jsonResult(alarm);
         } catch (error) {
           return handleApiError(error, "get_alarm", "get_alarm");

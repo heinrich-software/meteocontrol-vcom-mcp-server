@@ -27,7 +27,7 @@ src/
   prompts.ts          SERVER_INSTRUCTIONS and the three MCP prompts
   api/
     vcomClient.ts     Facade over the domain clients
-    HttpSession.ts    Axios instance, OAuth, throttle, retry, cache
+    HttpSession.ts    Native fetch transport, OAuth, throttle, retry, cache
     rateLimit.ts      X-RateLimit-* parsing, QuotaExhaustedError
     TtlCache.ts       In-memory TTL cache with single-flight loading
     cacheTtl.ts       TTL constants
@@ -37,13 +37,14 @@ src/
     PortfolioClient.ts, AlarmsClient.ts, TicketsClient.ts
     types.ts          VcomClientConfig, ApiResponse, CallOptions and response types
   utils/
+    envFile.ts        Lightweight .env file loader (zero external dependencies)
     logger.ts         JSON logger on stderr, audit log, error sanitizing
     omitUndefined.ts
 ```
 
 Entry and server:
 
-- **`src/index.ts`**: Shebang (`#!/usr/bin/env node`). Loads `.env` from the current working directory first and falls back to the package root with `dotenv`, calls `loadConfig(process.env)`, creates the `Logger` and the `VcomClient`, logs warnings for invalid or missing settings (without local paths), and connects the server to a `StdioServerTransport`. It closes the server on `SIGINT` and `SIGTERM` and exits with code 0.
+- **`src/index.ts`**: Shebang (`#!/usr/bin/env node`). Loads `.env` from the current working directory first and falls back to the package root via `src/utils/envFile.ts`, calls `loadConfig(process.env)`, creates the `Logger` and the `VcomClient`, logs warnings for invalid or missing settings (without local paths), and connects the server to a `StdioServerTransport` (`@modelcontextprotocol/server/stdio`). It closes the server on `SIGINT` and `SIGTERM` and exits with code 0.
 - **`src/config.ts`**: `loadConfig(env)` returns a typed `AppConfig`. It validates `LOG_LEVEL`, `ENABLE_AUDIT_LOG`, `METEOCONTROL_ENABLE_WRITE_TOOLS`, `METEOCONTROL_MIN_INTERVAL_MS` and `METEOCONTROL_CACHE`. Invalid values fall back to the default and add a warning. Missing credentials are listed in `missing`. There are no placeholder credentials.
 - **`src/server.ts`**: `createServer(client, logger, options)` builds the `McpServer` with the usage instructions (`SERVER_INSTRUCTIONS`), creates the `ToolContext`, calls the `register*` functions of `src/tools/` and registers the prompts. `create_ticket` and `update_ticket` are registered only if `options.enableWriteTools` is true. The factory has no module-level state, so tests can build a server with a mock client (see `src/server.test.ts`, which uses an in-memory transport).
 - **`src/validation.ts`**: Zod schemas for dates (`dateSchema`), datetimes (`datetimeSchema`, time part required), IDs, measurement abbreviations (`abbreviationSchema`, the ID rule), ticket IDs (digits only), enums and ticket fields. It also holds the enums for device types and resolutions, the span table (`MAX_SPAN`, including `minute`), the bulk and status limits (`BULK_MAX_SPAN`, `STATUS_MAX_SPAN`), and the checks `isValidRange`, `spanError`, `pairError` and `forecastWindowError`.
@@ -59,9 +60,9 @@ Each file in `src/tools/` exports a `register*` function that registers tools wi
 3. `withAuditLog()` wraps the call and writes audit entries.
 4. `handleApiError()` maps failures to safe messages.
 
-Tool handlers pass `extra.signal` to API client calls. GET requests can pass it to Axios; writes use it for local waits only. See [Cancellation](#cancellation).
+Tool handlers pass `reqCtx.mcpReq.signal` to API client calls. GET requests pass it to `fetch`; writes use it for local waits only. See [Cancellation](#cancellation).
 
-`handleApiError` and the resource handlers share `mapApiError`, which maps cancellations (`Request cancelled.`), `QuotaExhaustedError`, oversized responses, HTTP status codes (fixed texts per status), network errors and other errors. Raw API messages and raw Axios error objects are never passed on.
+`handleApiError` and the resource handlers share `mapApiError`, which maps cancellations (`Request cancelled.`), `QuotaExhaustedError`, oversized responses, HTTP status codes (fixed texts per status), network errors and other errors. Raw API messages and raw request credentials are never passed on.
 
 ## Client layer
 
@@ -108,7 +109,7 @@ graph TD
 
 ## HttpSession
 
-`src/api/HttpSession.ts` owns everything that exists once per process: the Axios instance, the OAuth tokens, the throttle, the retry policy and the cache. The Axios instance sets `X-API-KEY`, the timeout (30 seconds), `maxContentLength` / `maxBodyLength` (20,000,000 bytes) and `maxRedirects: 0`. The separate OAuth login request applies the same timeout, size limits and redirect policy.
+`src/api/HttpSession.ts` owns everything that exists once per process: the native `fetch` transport, the OAuth tokens, the throttle, the retry policy and the cache. Every API and OAuth request sets `X-API-KEY`, a 30-second timeout (`AbortSignal.timeout`), a 20,000,000-byte streaming response and body cap, and `redirect: "manual"` (any 3xx response fails without following). Requests validate that paths start with `/` and not `//`. `HttpError` carries status, code and response headers only—never request headers or credentials.
 
 ### Authentication
 
@@ -169,12 +170,12 @@ Other rules:
 
 - The wait before a retry is `retryBaseDelay * 2^(attempt-1)` (base 1000 ms) with plus or minus 25% jitter, at most 30 seconds.
 - If the failed response carried rate-limit information that delays the next request, the throttle holds the retry back and no extra backoff is added.
-- A response over `maxResponseBytes` is never retried. Axios reports it as `ERR_BAD_RESPONSE` without a response object.
+- A response over `maxResponseBytes` is aborted while streaming and is never retried (`HttpError` with `responseTooLarge: true`).
 - A daily quota error is never retried.
 
 ### Cancellation
 
-Each MCP tool call carries an `AbortSignal` (`extra.signal`). `HttpSession` honors it during local waits. GET requests also pass it to Axios. POST and PATCH do not pass it to Axios after a write is sent, because the write outcome could otherwise be ambiguous.
+Each MCP tool call carries an `AbortSignal` (`reqCtx.mcpReq.signal`). `HttpSession` honors it during local waits. GET requests also pass it to `fetch`. POST and PATCH do not pass it to `fetch` after a write is sent, because the write outcome could otherwise be ambiguous.
 
 ```mermaid
 sequenceDiagram
@@ -196,13 +197,13 @@ sequenceDiagram
 - `src/api/abort.ts` provides `createAbortError`, `isAbortError`, `throwIfAborted`, `abortableSleep` and `raceAbort`. `abortableSleep` rejects at once and clears its timer and listener.
 - The retry loop checks the signal before every attempt and does not retry an abort.
 - For cached calls, the shared load gets no signal, because other callers may still wait for it. `raceAbort` makes only the cancelled caller stop waiting. The load finishes and fills the cache.
-- `handleApiError` maps an abort (including an Axios `CanceledError`) to `Error in <tool>: Request cancelled.`
+- `handleApiError` maps an abort to `Error in <tool>: Request cancelled.`
 
 ### Cache
 
 `src/api/TtlCache.ts` stores GET responses in a `Map` with an expiry time per entry. It removes expired entries when a value is stored and retains at most 500 entries and 50 MB total. When full, it evicts the oldest retained entry; single values larger than the byte budget are not stored.
 
-- The cached value is an `ApiResponse`: the HTTP status and the response data. Headers, the request and the Axios config are not kept.
+- The cached value is an `ApiResponse`: the HTTP status and the response data. Headers and request metadata are not kept.
 
 - Only calls that pass `cacheTtlMs` are cached. The key is the path plus the sorted query parameters.
 - Loading is single-flight per key: parallel requests for the same key share one API call.
@@ -227,7 +228,7 @@ See [SECURITY.md](../SECURITY.md) for the threat model.
 
 The project uses [Jest](https://jestjs.io/) with `ts-jest`.
 
-- **Unit tests** sit next to the code (`src/**/*.test.ts`). They cover the config, validation, logger, rate-limit parser, cache, session (login, refresh, throttle, retry, cancellation, cache) and domain clients. Prompts have their own tests (`src/prompts.test.ts`). Tests mock Axios and do not call the live API.
+- **Unit tests** sit next to the code (`src/**/*.test.ts`). They cover the config, `.env` loader, validation, logger, rate-limit parser, cache, session (login, refresh, throttle, retry, cancellation, cache) and domain clients. Prompts have their own tests (`src/prompts.test.ts`). Tests mock `fetch` or use local loopback HTTP servers and do not call the live API.
 - **Protocol tests** (`src/server.test.ts`) connect an MCP client to the server over an in-memory transport and call the tools with a mock client.
 - **Timing tests** use fake timers. They do not assert wall-clock durations.
 - **Coverage**: `npm run test:ci` runs Jest with these global thresholds from `jest.config.js`: statements 85%, branches 85%, functions 90%, lines 85%. `src/index.ts` is excluded from coverage.

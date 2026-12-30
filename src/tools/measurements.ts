@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { jsonResult } from "../toolResult";
 import {
@@ -48,16 +48,19 @@ export function registerMeasurementTools(
       title: "List measurement abbreviations",
       description:
         'List the measurement abbreviation IDs available for a system. Get systemKey from get_systems; use the IDs as measurementType in get_measurements, with the same source. With source "calculations" it lists VCOM-calculated values such as PR (performance ratio), VFG (availability) and E_N (normalized production).',
-      inputSchema: { systemKey: systemKeySchema, source: abbreviationSourceSchema.optional() },
+      inputSchema: z.object({
+        systemKey: systemKeySchema,
+        source: abbreviationSourceSchema.optional()
+      }),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, source }, extra) => {
+    async ({ systemKey, source }, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
       return withAuditLog("get_abbreviations", { systemKey, source }, async () => {
         try {
-          const options = { signal: extra.signal };
+          const options = { signal: reqCtx.mcpReq.signal };
           const abbreviations =
             source === "calculations"
               ? await client.getCalculationAbbreviations(systemKey, options)
@@ -76,7 +79,7 @@ export function registerMeasurementTools(
       title: "Get measurements",
       description:
         'Get measurements of a system for a time range as a flat list of timestamp, type and value points; values may be null when VCOM reports no numeric value. Get systemKey from get_systems and the IDs from get_abbreviations (same source). Max 20 IDs, and every 5 IDs cost one API request; max span depends on resolution (see resolution). With source "calculations" it returns PR (performance ratio), VFG (availability) and E_N (normalized production), only in day, month or year resolution.',
-      inputSchema: {
+      inputSchema: z.object({
         systemKey: systemKeySchema,
         startDate: dateSchema.describe("Start date in YYYY-MM-DD or ISO 8601 format."),
         endDate: dateSchema.describe("End date in YYYY-MM-DD or ISO 8601 format."),
@@ -93,10 +96,10 @@ export function registerMeasurementTools(
             "Data resolution, defaults to interval (day for source calculations, which only supports day, month, year). Max span: 31 days (interval, fifteen-minutes, thirty-minutes, hour), 60 days (day), 1 year (month), unlimited (year)."
           ),
         source: measurementSourceSchema.optional()
-      },
+      }),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, startDate, endDate, measurementType, resolution, source }, extra) => {
+    async ({ systemKey, startDate, endDate, measurementType, resolution, source }, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
       const isCalculation = source === "calculations";
@@ -125,7 +128,7 @@ export function registerMeasurementTools(
           try {
             const measurements = await client.getMeasurements(
               { systemKey, startDate, endDate, measurementType, resolution, source },
-              { signal: extra.signal }
+              { signal: reqCtx.mcpReq.signal }
             );
             return jsonResult(measurements);
           } catch (error) {
@@ -142,7 +145,7 @@ export function registerMeasurementTools(
       title: "Get bulk measurements",
       description:
         "Get bulk measurements of a system for a time range, grouped by timestamp, optionally filtered by abbreviations and devices. Get systemKey from get_systems, abbreviations from get_abbreviations and device IDs from get_devices. The time range is at most 24 hours; at most 20 abbreviations and 50 device IDs. The minute resolution is supported only for blue'Log XM/XC devices with firmware 2.0 or newer.",
-      inputSchema: {
+      inputSchema: z.object({
         systemKey: systemKeySchema,
         from: dateSchema.describe("Start date/time in YYYY-MM-DD or ISO 8601 format."),
         to: dateSchema.describe(
@@ -165,10 +168,10 @@ export function registerMeasurementTools(
           .max(50)
           .optional()
           .describe("Only return these device IDs (max 50).")
-      },
+      }),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, from, to, resolution, abbreviations, deviceIds }, extra) => {
+    async ({ systemKey, from, to, resolution, abbreviations, deviceIds }, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
       const invalidRange = rangeError("from", "to", from, to);
@@ -179,7 +182,7 @@ export function registerMeasurementTools(
       const params = { systemKey, from, to, resolution, abbreviations, deviceIds };
       return withAuditLog("get_bulk_measurements", params, async () => {
         try {
-          const data = await client.getBulkMeasurements(params, { signal: extra.signal });
+          const data = await client.getBulkMeasurements(params, { signal: reqCtx.mcpReq.signal });
           return jsonResult(data);
         } catch (error) {
           return handleApiError(error, "get_bulk_measurements", "get_bulk_measurements");
@@ -194,7 +197,7 @@ export function registerMeasurementTools(
       title: "Get satellite irradiance",
       description:
         "Get satellite-based irradiance values for a system as timestamp and value points, useful as a reference for performance analysis. Get systemKey from get_systems. Max span depends on resolution: 31 days (interval, hour), 60 days (day), 1 year (month), unlimited (year).",
-      inputSchema: {
+      inputSchema: z.object({
         systemKey: systemKeySchema,
         from: dateSchema.describe("Start date/time in YYYY-MM-DD or ISO 8601 format."),
         to: dateSchema.describe("End date/time in YYYY-MM-DD or ISO 8601 format."),
@@ -203,10 +206,10 @@ export function registerMeasurementTools(
           .describe(
             "Data resolution, defaults to hour. Max span: 31 days (interval, hour), 60 days (day), 1 year (month), unlimited (year)."
           )
-      },
+      }),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, from, to, resolution }, extra) => {
+    async ({ systemKey, from, to, resolution }, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
       const invalidRange = rangeError("from", "to", from, to);
@@ -222,7 +225,7 @@ export function registerMeasurementTools(
           try {
             const data = await client.getSatelliteIrradiance(
               { systemKey, from, to, resolution },
-              { signal: extra.signal }
+              { signal: reqCtx.mcpReq.signal }
             );
             return jsonResult(data);
           } catch (error) {
@@ -239,7 +242,7 @@ export function registerMeasurementTools(
       title: "Get power forecast",
       description:
         "Get the short-term power forecast of a system. Get systemKey from get_systems. Without from and to the API returns now to now + 48 hours; with both, the span is at most 1 month and future values reach at most 96 hours. A category above the contract category returns 403. For long-term monthly yield use get_yield_projection.",
-      inputSchema: {
+      inputSchema: z.object({
         systemKey: systemKeySchema,
         from: datetimeSchema
           .optional()
@@ -255,10 +258,10 @@ export function registerMeasurementTools(
           .describe(
             "Forecast category, defaults to the contract category. Must not exceed it (otherwise HTTP 403)."
           )
-      },
+      }),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ systemKey, from, to, resolution, category }, extra) => {
+    async ({ systemKey, from, to, resolution, category }, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
       const pairing = pairError(from, to);
@@ -271,7 +274,7 @@ export function registerMeasurementTools(
       const params = { systemKey, from, to, resolution, category };
       return withAuditLog("get_forecast", params, async () => {
         try {
-          const data = await client.getForecast(params, { signal: extra.signal });
+          const data = await client.getForecast(params, { signal: reqCtx.mcpReq.signal });
           return jsonResult(data);
         } catch (error) {
           return handleApiError(error, "get_forecast", "get_forecast");

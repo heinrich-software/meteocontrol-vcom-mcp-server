@@ -208,11 +208,11 @@ Cursor (`~/.cursor/mcp.json`) and Windsurf use the same `mcpServers` JSON struct
 
 #### Connecting from your own MCP host or local build
 
-To connect programmatically using the official `@modelcontextprotocol/sdk` client over `stdio`:
+To connect programmatically using the official `@modelcontextprotocol/client` over `stdio`:
 
 ```ts
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 const transport = new StdioClientTransport({
   command: "npx",
@@ -460,7 +460,7 @@ MCP clients can use the tool annotations of these tools to ask for your confirma
 | `Error in <tool>: Resource not found - please check the IDs provided` | Status 404. The `systemKey` or an ID is wrong, or the user cannot access the system. | Ask for the system list again. Use the exact `systemKey`. |
 | `Error in <tool>: Daily API quota exhausted. It resets at <time>.` | The daily call quota of your API plan is used up. | Wait until the time in the message. Use fewer or shorter queries. Consider a larger plan. |
 | `Error in <tool>: Rate limit exceeded - please try again later` | Status 429 from the per-minute limit, after the server retried. The interval is too short for your plan. | Increase `METEOCONTROL_MIN_INTERVAL_MS`. See [Recommended request interval](#recommended-request-interval). Request fewer measurement types. |
-| `Error in <tool>: Network error: No response received from MeteoControl API.` | No connection to the API. | Check your internet connection and any firewall or proxy. |
+| `Error in <tool>: Network error: No response received from MeteoControl API.` | No connection to the API. | Check your internet connection and any firewall or proxy. Behind a corporate proxy on Node.js 24, set `NODE_USE_ENV_PROXY=1` alongside `HTTPS_PROXY`. |
 | `Missing required environment variables: ...` | A credential is missing in the `env` object. | Add the named variables. Restart the client. |
 | `Invalid range: <start> must not be after <end>.` | The start date is later than the end date. | Correct the dates or ask again. |
 | `Invalid range: the maximum span for resolution "<resolution>" is <limit>. ...` | The date range is longer than the limit for this resolution. | Shorten the range, use a longer resolution, or ask for several smaller ranges. For bulk and status requests, split the range. See [Date ranges](#date-ranges). |

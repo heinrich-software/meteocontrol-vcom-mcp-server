@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { jsonResult } from "../toolResult";
 import { omitUndefined } from "../utils/omitUndefined";
@@ -65,7 +65,7 @@ export function registerTicketTools(
       title: "List tickets",
       description:
         "List VCOM tickets with id, systemKey, designation, status, priority, severity and timestamps. Use get_ticket for assignee, cause, comments and outage. systemKey values come from get_systems; ticket IDs from this list feed get_ticket and get_alarms. All filters are optional; arrays match any given value, and status also accepts custom statuses.",
-      inputSchema: {
+      inputSchema: z.object({
         systemKey: systemKeySchema.optional(),
         status: z.array(ticketFilterStatusSchema).min(1).max(20).optional(),
         priority: uniqueFilter(ticketPrioritySchema, 4).optional(),
@@ -83,10 +83,10 @@ export function registerTicketTools(
         lastChangedTo: datetimeSchema
           .optional()
           .describe("lastChangedAt[to] as ISO 8601 datetime, e.g. 2026-01-31T23:59:59Z.")
-      },
+      }),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async (filters, extra) => {
+    async (filters, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
@@ -102,7 +102,7 @@ export function registerTicketTools(
 
       return withAuditLog("get_tickets", { ...filters }, async () => {
         try {
-          const tickets = await client.getTickets(filters, { signal: extra.signal });
+          const tickets = await client.getTickets(filters, { signal: reqCtx.mcpReq.signal });
           return jsonResult(tickets);
         } catch (error) {
           return handleApiError(error, "get_tickets", "get_tickets");
@@ -118,7 +118,7 @@ export function registerTicketTools(
         title: "Create ticket",
         description:
           "Writes to VCOM: create a ticket and return its new ticketId. Get systemKey from get_systems and the cause values from get_ticket_causes. createdAt defaults to the current time.",
-        inputSchema: {
+        inputSchema: z.object({
           systemKey: systemKeySchema,
           designation: ticketDesignationSchema,
           createdAt: datetimeSchema
@@ -127,10 +127,10 @@ export function registerTicketTools(
               "Creation datetime in ISO 8601 format, e.g. 2026-01-01T00:00:00Z. Defaults to now."
             ),
           ...writableTicketFields
-        },
+        }),
         annotations: WRITE_CREATE_ANNOTATIONS
       },
-      async ({ createdAt, ...fields }, extra) => {
+      async ({ createdAt, ...fields }, reqCtx) => {
         const configError = ensureCredentials();
         if (configError) return configError;
 
@@ -143,7 +143,7 @@ export function registerTicketTools(
           { systemKey: body.systemKey, designation: body.designation.substring(0, 50) },
           async () => {
             try {
-              const result = await client.createTicket(body, { signal: extra.signal });
+              const result = await client.createTicket(body, { signal: reqCtx.mcpReq.signal });
               return jsonResult(result);
             } catch (error) {
               return handleApiError(error, "create_ticket", "create_ticket");
@@ -159,7 +159,7 @@ export function registerTicketTools(
         title: "Update ticket",
         description:
           "Writes to VCOM: update fields of an existing ticket; only the given fields change. Get the ticket ID from get_tickets and the cause values from get_ticket_causes.",
-        inputSchema: {
+        inputSchema: z.object({
           ticketId: ticketIdSchema.describe(
             "The numeric ID of the ticket to update (digits only)."
           ),
@@ -170,10 +170,10 @@ export function registerTicketTools(
               "Datetime the problem was rectified in ISO 8601 format, e.g. 2026-01-01T00:00:00Z."
             ),
           ...writableTicketFields
-        },
+        }),
         annotations: WRITE_UPDATE_ANNOTATIONS
       },
-      async ({ ticketId, ...rawFields }, extra) => {
+      async ({ ticketId, ...rawFields }, reqCtx) => {
         const configError = ensureCredentials();
         if (configError) return configError;
 
@@ -188,7 +188,7 @@ export function registerTicketTools(
 
         return withAuditLog("update_ticket", { ticketId, fields: fieldNames }, async () => {
           try {
-            await client.updateTicket({ ticketId, ...fields }, { signal: extra.signal });
+            await client.updateTicket({ ticketId, ...fields }, { signal: reqCtx.mcpReq.signal });
             return jsonResult({ ticketId, updated: true });
           } catch (error) {
             return handleApiError(error, "update_ticket", "update_ticket");

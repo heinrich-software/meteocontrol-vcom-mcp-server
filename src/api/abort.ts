@@ -5,7 +5,7 @@ export function createAbortError(): Error {
   return error;
 }
 
-/** True for our own abort error and for an axios cancellation. */
+/** True for our own abort error and for standard cancellation errors. */
 export function isAbortError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const { name, code } = error as { name?: unknown; code?: unknown };

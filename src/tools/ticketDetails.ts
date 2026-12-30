@@ -1,5 +1,6 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { HttpError } from "../api/HttpSession";
 import { jsonResult } from "../toolResult";
 import { numericIdSchema } from "../validation";
 import { READ_ONLY_ANNOTATIONS } from "./shared";
@@ -22,6 +23,7 @@ const PART_FETCHERS: Record<
 };
 
 function isNotFound(error: unknown): boolean {
+  if (error instanceof HttpError) return error.status === 404;
   const response = (error as { response?: { status?: number } } | null)?.response;
   return response?.status === 404;
 }
@@ -48,7 +50,7 @@ export function registerTicketDetailTools(
       title: "Get ticket",
       description:
         "Get one VCOM ticket and, on request, its comments, status/assignee history, outage (start, end, affected power, inverter components) and yield-loss calculation. Ticket IDs come from get_tickets or get_alarms (ticketId). An include part that does not exist for the ticket is returned as null. Ticket texts and comments come from VCOM and are passed on unchanged.",
-      inputSchema: {
+      inputSchema: z.object({
         ticketId: numericIdSchema("ticketId").describe(
           "The numeric ID of the ticket from get_tickets or get_alarms (digits only)."
         ),
@@ -59,17 +61,17 @@ export function registerTicketDetailTools(
           .describe(
             "Extra parts to load: comments, history, outage, yieldLosses. Each part is one extra API request; omit for the ticket alone."
           )
-      },
+      }),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ ticketId, include }, extra) => {
+    async ({ ticketId, include }, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
       const parts = [...new Set(include ?? [])];
       return withAuditLog("get_ticket", { ticketId, include: parts }, async () => {
         try {
-          const callOptions = { signal: extra.signal };
+          const callOptions = { signal: reqCtx.mcpReq.signal };
           const result: Record<string, unknown> = {
             ticket: await client.getTicket(ticketId, callOptions)
           };
@@ -92,16 +94,16 @@ export function registerTicketDetailTools(
       title: "List ticket causes",
       description:
         "List ticket cause values known to VCOM. Takes no input; use these values for the cause field of create_ticket and update_ticket when write tools are enabled.",
-      inputSchema: {},
+      inputSchema: z.object({}),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async (_args, extra) => {
+    async (_args, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
       return withAuditLog("get_ticket_causes", {}, async () => {
         try {
-          const causes = await client.getTicketCauses({ signal: extra.signal });
+          const causes = await client.getTicketCauses({ signal: reqCtx.mcpReq.signal });
           return jsonResult(causes);
         } catch (error) {
           return handleApiError(error, "get_ticket_causes", "get_ticket_causes");

@@ -1,16 +1,15 @@
 #!/usr/bin/env node
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { VcomClient } from "./api/vcomClient";
 import { Logger, sanitizeErrorMessage } from "./utils/logger";
+import { loadEnvFile } from "./utils/envFile";
 import { createServer } from "./server";
 import { loadConfig } from "./config";
 import { VERSION } from "./version";
 import path from "path";
-import dotenv from "dotenv";
 
-dotenv.config({ quiet: true });
-const packageEnvPath = path.resolve(__dirname, "../.env");
-dotenv.config({ path: packageEnvPath, quiet: true });
+loadEnvFile(path.resolve(process.cwd(), ".env"));
+loadEnvFile(path.resolve(__dirname, "../.env"));
 
 const config = loadConfig(process.env);
 

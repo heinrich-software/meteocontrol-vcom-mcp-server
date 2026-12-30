@@ -1,4 +1,5 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
 import { jsonResult } from "../toolResult";
 import {
   MAX_SPAN,
@@ -23,16 +24,16 @@ export function registerPortfolioTools(
       title: "List portfolio abbreviations",
       description:
         "List the system-level measurement abbreviation IDs available across the whole portfolio. Takes no input; use the IDs in get_portfolio_measurements.",
-      inputSchema: {},
+      inputSchema: z.object({}),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async (_args, extra) => {
+    async (_args, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
 
       return withAuditLog("get_portfolio_abbreviations", {}, async () => {
         try {
-          const data = await client.getPortfolioAbbreviations({ signal: extra.signal });
+          const data = await client.getPortfolioAbbreviations({ signal: reqCtx.mcpReq.signal });
           return jsonResult(data);
         } catch (error) {
           return handleApiError(
@@ -51,7 +52,7 @@ export function registerPortfolioTools(
       title: "Get portfolio measurements",
       description:
         'Get measurements of the selected abbreviations for every system the VCOM user can access, grouped by systemKey. Use it for rankings and comparisons instead of calling get_measurements per system. Get abbreviation IDs from get_portfolio_abbreviations; at most 5 per call. Values may be strings (for example "52.182"). Max span 60 days (day) or 1 year (month); unlimited for year.',
-      inputSchema: {
+      inputSchema: z.object({
         abbreviations: abbreviationsPerCallSchema.describe(
           "1–5 abbreviation IDs from get_portfolio_abbreviations."
         ),
@@ -60,10 +61,10 @@ export function registerPortfolioTools(
         resolution: calculationResolutionSchema
           .optional()
           .describe("Data resolution: day, month or year. Defaults to day.")
-      },
+      }),
       annotations: READ_ONLY_ANNOTATIONS
     },
-    async ({ abbreviations, from, to, resolution }, extra) => {
+    async ({ abbreviations, from, to, resolution }, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) return configError;
       const invalidRange = rangeError("from", "to", from, to);
@@ -75,7 +76,9 @@ export function registerPortfolioTools(
       const params = { abbreviations, from, to, resolution };
       return withAuditLog("get_portfolio_measurements", params, async () => {
         try {
-          const data = await client.getPortfolioMeasurements(params, { signal: extra.signal });
+          const data = await client.getPortfolioMeasurements(params, {
+            signal: reqCtx.mcpReq.signal
+          });
           return jsonResult(data);
         } catch (error) {
           return handleApiError(error, "get_portfolio_measurements", "get_portfolio_measurements");

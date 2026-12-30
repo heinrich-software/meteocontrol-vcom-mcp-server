@@ -1,4 +1,4 @@
-import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { sanitizeErrorCause } from "../utils/logger";
 import { resourceContent } from "../toolResult";
 import { systemKeySchema } from "../validation";
@@ -14,63 +14,69 @@ function throwSanitizedError(message: string, cause: unknown): never {
 export function registerResources(server: McpServer, ctx: ToolContext): void {
   const { client, logger, ensureCredentials } = ctx;
 
-  server.resource("systems", "vcom://systems", async (uri: { href: string }, extra) => {
-    const configError = ensureCredentials();
-    if (configError) {
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            text: (configError.content[0] as { text: string }).text,
-            mimeType: "text/plain"
-          }
-        ]
-      };
-    }
-
-    logger.audit({
-      type: "RESOURCE_ACCESS",
-      resource: "vcom://systems",
-      status: "started"
-    });
-
-    const timer = logger.startTimer();
-
-    try {
-      const systems = await client.getSystems({ signal: extra.signal });
+  server.registerResource(
+    "systems",
+    "vcom://systems",
+    { title: "VCOM Systems", mimeType: "application/json" },
+    async (uri, reqCtx) => {
+      const configError = ensureCredentials();
+      if (configError) {
+        return {
+          contents: [
+            {
+              uri: uri.href,
+              text: (configError.content[0] as { text: string }).text,
+              mimeType: "text/plain"
+            }
+          ]
+        };
+      }
 
       logger.audit({
         type: "RESOURCE_ACCESS",
         resource: "vcom://systems",
-        status: "success",
-        duration: timer()
+        status: "started"
       });
 
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            ...resourceContent(systems)
-          }
-        ]
-      };
-    } catch (error) {
-      const { message } = mapApiError(error);
-      logger.audit({
-        type: "RESOURCE_ACCESS",
-        resource: "vcom://systems",
-        status: "error",
-        duration: timer(),
-        error: message
-      });
-      throwSanitizedError(`Failed to read systems resource: ${message}`, error);
+      const timer = logger.startTimer();
+
+      try {
+        const systems = await client.getSystems({ signal: reqCtx.mcpReq.signal });
+
+        logger.audit({
+          type: "RESOURCE_ACCESS",
+          resource: "vcom://systems",
+          status: "success",
+          duration: timer()
+        });
+
+        return {
+          contents: [
+            {
+              uri: uri.href,
+              ...resourceContent(systems)
+            }
+          ]
+        };
+      } catch (error) {
+        const { message } = mapApiError(error);
+        logger.audit({
+          type: "RESOURCE_ACCESS",
+          resource: "vcom://systems",
+          status: "error",
+          duration: timer(),
+          error: message
+        });
+        throwSanitizedError(`Failed to read systems resource: ${message}`, error);
+      }
     }
-  });
+  );
 
-  server.resource(
+  server.registerResource(
     "technical-data",
     new ResourceTemplate(TECHNICAL_DATA_TEMPLATE_URI, { list: undefined }),
-    async (uri: URL, variables: Record<string, string | string[]>, extra) => {
+    { title: "System Technical Data", mimeType: "application/json" },
+    async (uri, variables, reqCtx) => {
       const configError = ensureCredentials();
       if (configError) {
         return {
@@ -102,7 +108,7 @@ export function registerResources(server: McpServer, ctx: ToolContext): void {
       const timer = logger.startTimer();
 
       try {
-        const data = await client.getTechnicalData(systemKey, { signal: extra.signal });
+        const data = await client.getTechnicalData(systemKey, { signal: reqCtx.mcpReq.signal });
 
         logger.audit({
           type: "RESOURCE_ACCESS",

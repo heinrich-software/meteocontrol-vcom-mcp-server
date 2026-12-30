@@ -1,9 +1,9 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { createServer, ServerOptions } from "./server";
 import { SERVER_INSTRUCTIONS } from "./prompts";
 import { VcomClient } from "./api/vcomClient";
-import { QuotaExhaustedError } from "./api/HttpSession";
+import { HttpError, QuotaExhaustedError } from "./api/HttpSession";
 import { Logger } from "./utils/logger";
 
 const EXPECTED_TOOLS = [
@@ -1590,6 +1590,28 @@ describe("MCP server", () => {
     expect(started.params.deviceIds[20]).toBe("[...5 more]");
     expect(finished.status).toBe("error");
     expect(apiErr.duration).toBeUndefined();
+  });
+
+  test("maps HttpError status and network failures safely", async () => {
+    const client = await setup({
+      getSystems: jest
+        .fn()
+        .mockRejectedValueOnce(new HttpError("raw 403", { status: 403 }))
+        .mockRejectedValueOnce(new HttpError("ECONNREFUSED", { isNetworkError: true }))
+        .mockRejectedValueOnce(new HttpError("custom detail"))
+    });
+
+    const forbidden = await client.callTool({ name: "get_systems", arguments: {} });
+    expect(forbidden.isError).toBe(true);
+    expect(JSON.stringify(forbidden.content)).toContain("Access denied");
+
+    const network = await client.callTool({ name: "get_systems", arguments: {} });
+    expect(network.isError).toBe(true);
+    expect(JSON.stringify(network.content)).toContain("Network error");
+
+    const other = await client.callTool({ name: "get_systems", arguments: {} });
+    expect(other.isError).toBe(true);
+    expect(JSON.stringify(other.content)).toContain("custom detail");
   });
 
   test("missingCredentials option overrides process.env check", async () => {

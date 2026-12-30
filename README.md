@@ -43,7 +43,7 @@ Setup for other clients and custom integrations:
 - [OpenAI Codex CLI](docs/GETTING_STARTED.md#openai-codex-cli)
 - [Google Gemini CLI](docs/GETTING_STARTED.md#google-gemini-cli)
 - [VS Code, Cursor, Windsurf and other stdio MCP clients](docs/GETTING_STARTED.md#vs-code-cursor-windsurf-and-other-stdio-mcp-clients)
-- [Programmatic integration with `@modelcontextprotocol/sdk`](docs/GETTING_STARTED.md#connecting-from-your-own-mcp-host-or-local-build)
+- [Programmatic integration with `@modelcontextprotocol/client`](docs/GETTING_STARTED.md#connecting-from-your-own-mcp-host-or-local-build)
 
 ## Tools
 
@@ -218,6 +218,6 @@ Questions, bug reports and feature requests: [GitHub issues](https://github.com/
 
 Distributed under the MIT License. See [LICENSE](LICENSE).
 
-The runtime dependencies use permissive licenses only: MIT, ISC, BSD-2-Clause and BSD-3-Clause. Their license texts ship with the packages installed by npm.
+The runtime dependencies use permissive licenses only: Apache-2.0 and MIT (4 packages total including transitive dependencies). Their license texts ship with the packages installed by npm.
 
 © 2026 [heinrich-software](https://github.com/heinrich-software)
