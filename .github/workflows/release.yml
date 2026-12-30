@@ -18,12 +18,14 @@ jobs:
           node-version: 24.x
           cache: npm
           registry-url: "https://registry.npmjs.org"
-      - name: Verify npm CLI supports OIDC trusted publishing (>= 11.5.1)
+      - name: Install pinned npm CLI (>= 11.15.0 for staged publishing)
+        run: npm install --global npm@11.19.0
+      - name: Verify npm CLI supports OIDC staged publishing (>= 11.15.0)
         run: |
           node -e '
             const v = require("node:child_process").execSync("npm -v").toString().trim().split(".").map(Number);
-            const ok = v[0] > 11 || (v[0] === 11 && (v[1] > 5 || (v[1] === 5 && v[2] >= 1)));
-            if (!ok) { console.error("npm >= 11.5.1 required, got " + v.join(".")); process.exit(1); }
+            const ok = v[0] > 11 || (v[0] === 11 && v[1] >= 15);
+            if (!ok) { console.error("npm >= 11.15.0 required, got " + v.join(".")); process.exit(1); }
           '
       - run: npm ci
       - name: Verify release tag matches package.json version
@@ -38,4 +40,4 @@ jobs:
       - run: npm run test:ci
       - run: npm run test:smoke-script
       - run: npm run build
-      - run: npm publish --access public
+      - run: npm stage publish --access public

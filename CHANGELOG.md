@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2] - 2026-12-30
+
+### Changed
+- Release workflow now publishes through GitHub Actions using npm OIDC trusted publishing and staged publishing (`npm stage publish --access public` with pinned `npm@11.19.0`), triggered on published GitHub releases with provenance attestation.
+- Clarified optional prerequisite steps (VCOM API key and Node.js 22+ check) and client setup notes in `docs/GETTING_STARTED.md`.
+
 ## [1.1.1] - 2026-12-30
 
 ### Changed
